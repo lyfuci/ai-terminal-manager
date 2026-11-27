@@ -21,7 +21,8 @@ from pathlib import Path
 
 from . import tmux
 from .i18n import _
-from .model import SessionEntry, Source
+from .model import SOURCE_TAG, UNTITLED, SessionEntry, Source
+from .text import strip_control, truncate_display
 from .tmux import Pane, SplitDirection, TmuxError
 
 # ---------------------------------------------------------------- 体积标注
@@ -334,7 +335,8 @@ RESUME_PROGRAMS: dict[Source, tuple[str, ...]] = {
     # 实测 `opencode --help`：`-s, --session  session id to continue`
     # （TUI 和 `opencode run` 都认这个参数）
     Source.OPENCODE: ("opencode", "--session"),
-    # 实测 `agy --help`：`--conversation <id>` 按 ID 恢复对话（无短选项；`-c` 只恢复最近一条）
+    # 实测 `agy --help`：`--conversation <id>`（同 `--resume` / `-r`）按 ID 恢复对话；
+    # `-c` / `--continue` 只恢复最近一条，不接 ID
     Source.AGY: ("agy", "--conversation"),
 }
 
@@ -539,6 +541,7 @@ def dispatch(
             )
 
         tmux.send_line(pane_id, command.shell_line())
+        _maybe_set_pane_title(pane_id, entry)
         if focus:
             _try_focus(pane_id)
     except TmuxError as exc:
@@ -558,6 +561,21 @@ def _try_focus(pane_id: str) -> None:
     """切焦点是锦上添花 —— 从 popup 里调用时 switch-client 可能失败，不该让投递算失败。"""
     with contextlib.suppress(TmuxError):
         tmux.select_pane(pane_id)
+
+
+def _maybe_set_pane_title(pane_id: str, entry: SessionEntry) -> None:
+    """为不主动发 OSC 标题的 CLI（目前是 agy）补一个初始 pane 标题，方便侧栏与边框识别。
+
+    实测 tmux `select-pane -t <pane> -T <title>` 只设标题、不抢焦点，且失败不致命。
+    """
+    if entry.source is not Source.AGY:
+        return
+    clean = strip_control((entry.name or entry.title or "").strip()).strip()
+    if not clean or clean == UNTITLED:
+        return
+    tag = SOURCE_TAG.get(entry.source, entry.source.value.upper())
+    with contextlib.suppress(TmuxError):
+        tmux.set_pane_title(pane_id, f"{tag} · {truncate_display(clean, 60)}")
 
 
 def _window_name(entry: SessionEntry) -> str:

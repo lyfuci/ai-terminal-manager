@@ -83,8 +83,8 @@ gemini 的 resume 按项目隔离，cwd 不对根本恢复不了。恢复：`gem
 `parent_conversation_id` 非空或 `nesting_depth > 0` 的子代理行一律排除。`title` 与 `preview` 皆空时退回扫
 `brain/<id>/.system_generated/logs/transcript.jsonl` 的 `USER_INPUT` 记录，并先剥出 `<USER_REQUEST>…</USER_REQUEST>` 正文，
 避免连同 `<ADDITIONAL_METADATA>` 一起被 `strip_wrapper_blocks` 当标签块吃空。同样用 `<db>#<id>` 合成 `FileRef`（`mode=ro`），
-体积取 `conversations/<id>.db`；因默认目录落在 `~/.gemini/antigravity-cli/` 下，缓存路径归属必须先判 `/antigravity-cli/`
-再判 `/.gemini/`。恢复：`agy --conversation <id>`（`-c` 只恢复最近一条，不接受 ID）。
+体积取 `conversations/<id>.db`，`ATM_AGY_DIR` 可覆写根目录；因默认目录落在 `~/.gemini/antigravity-cli/` 下，缓存路径归属必须先判 `/antigravity-cli/` 与 `/conversation_summaries.db#`
+再判 `/.gemini/`。恢复：`agy --conversation <id>`（`--resume` / `-r` 为同义别名，`atm restore` 均识别；`-c` / `--continue` 只恢复最近一条，不接受 ID）。
 
 **三边都要防注入包装**：Codex 实测会在真实提问前塞一条 10865 字的
 `<recommended_plugins>…</environment_context>`，Claude 则是 `<local-command-caveat>` / `<command-name>` 那一套，

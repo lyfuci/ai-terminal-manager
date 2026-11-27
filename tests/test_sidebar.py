@@ -96,6 +96,49 @@ def test_running_panes_can_exclude_self_before_marked() -> None:
     assert [p.id for p in sidebar.running_panes(panes, exclude="%2")] == ["%1"]
 
 
+def test_pane_label_falls_back_when_title_is_machine_hostname() -> None:
+    """不发 OSC 标题的 CLI（如 agy）在 tmux 里会留着宿主机名，不能把它当任务标题显示。"""
+    from dataclasses import replace
+
+    agy_pane = replace(pane("%1", command="agy", title="my-host"), current_path="/work/demo")
+    assert sidebar.pane_label(agy_pane, hostname="my-host") == "agy  demo"
+    assert sidebar.pane_label(agy_pane, hostname="my-host.local") == "agy  demo"
+
+    upper_host = replace(agy_pane, title="MY-HOST.LOCAL")
+    assert sidebar.pane_label(upper_host, hostname="my-host.local") == "agy  demo"
+
+    blank_title = replace(agy_pane, title="   ")
+    assert sidebar.pane_label(blank_title, hostname="my-host") == "agy  demo"
+
+    real_title = replace(agy_pane, title="AG · 修缓存")
+    assert sidebar.pane_label(real_title, hostname="my-host") == "AG · 修缓存"
+
+    non_ai = replace(pane("%2", command="bash", title="custom"), current_path="/work/demo")
+    assert sidebar.pane_label(non_ai, hostname="my-host") == "bash  demo"
+
+
+def test_custom_harness_commands_recognized_as_ai_panes() -> None:
+    custom = pane("%5", command="cursor-agent", title="Working on auth")
+    custom_host = pane("%6", command="cursor-agent", title="my-host")
+    shell = pane("%1", command="bash", pane_index=0)
+    built_in = pane("%2", command="claude", pane_index=1)
+
+    assert sidebar.is_ai_pane(custom) is False
+    assert sidebar.is_ai_pane(custom, extra_commands=("cursor-agent",)) is True
+
+    rows = sidebar.running_panes((shell, custom, built_in), extra_commands=("cursor-agent",))
+    assert [p.id for p in rows] == ["%5", "%2", "%1"]
+
+    assert (
+        sidebar.pane_label(custom, extra_commands=("cursor-agent",), hostname="my-host")
+        == "Working on auth"
+    )
+    assert (
+        sidebar.pane_label(custom_host, extra_commands=("cursor-agent",), hostname="my-host")
+        == "cursor-agent  user"
+    )
+
+
 # ---------------------------------------------------------------- 主格
 
 

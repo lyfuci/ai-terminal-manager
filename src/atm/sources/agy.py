@@ -21,7 +21,9 @@
    `<USER_REQUEST>\\n…\\n</USER_REQUEST>\\n<ADDITIONAL_METADATA>…</ADDITIONAL_METADATA>`。
    直接喂给 `strip_wrapper_blocks` 会把 `<USER_REQUEST>` 当注入包装整段剥空，
    必须先把 `<USER_REQUEST>` 内部正文取出来再做 `is_junk_prompt` / `clean_title`。
-4. **恢复命令**：`agy --conversation <id>`（无短选项；`-c` 只恢复最近一条，不吃 ID）。
+4. **恢复命令**：`agy --conversation <id>`（同 `--resume <id>` / `-r <id>`；
+   `-c` / `--continue` 只恢复最近一条，不吃 ID）。
+5. **根目录覆写**：`ATM_AGY_DIR` 可指定包含 `conversation_summaries.db` 的根目录。
 """
 
 from __future__ import annotations
@@ -41,7 +43,17 @@ from ..model import UNTITLED, FileRef, SessionEntry, Source
 from ..text import clean_title, is_junk_prompt
 
 DB_NAME = "conversation_summaries.db"
+ENV_ROOT = "ATM_AGY_DIR"
 DEFAULT_ROOT = Path.home() / ".gemini" / "antigravity-cli"
+
+
+def default_root() -> Path:
+    """`ATM_AGY_DIR` 优先；未设时回退到 `DEFAULT_ROOT`（默认 `~/.gemini/antigravity-cli`）。"""
+    override = os.environ.get(ENV_ROOT, "").strip()
+    if override:
+        return Path(override).expanduser()
+    return DEFAULT_ROOT
+
 
 _BUSY_TIMEOUT_MS = 500
 _MAX_TRANSCRIPT_RECORDS = 200
@@ -65,7 +77,7 @@ _USER_REQUEST_RE = re.compile(
 
 def load_sessions(root: Path | None = None) -> dict[str, dict]:
     """一次读出全部顶层会话摘要：{conversation_id: 行}。库不在 / 损坏 / 被锁均返回空表。"""
-    base = root or DEFAULT_ROOT
+    base = root or default_root()
     db = base / DB_NAME
     if not db.is_file():
         return {}
@@ -121,7 +133,7 @@ def discover(
     root: Path | None = None, sessions: dict[str, dict] | None = None
 ) -> Iterator[FileRef]:
     """每条顶层会话生成一个 `<db>#<conversation_id>` 合成 FileRef，实现单会话粒度缓存失效。"""
-    base = root or DEFAULT_ROOT
+    base = root or default_root()
     db = base / DB_NAME
     known = sessions if sessions is not None else load_sessions(base)
     for session_id, session in known.items():

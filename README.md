@@ -120,7 +120,7 @@ See [keyboard configuration](https://github.com/lyfuci/ai-terminal-manager/blob/
 
 Config edits keep environment overrides temporary; reset also reconciles installed artifacts. `atm install --conf PATH` saves `keys.conf-path` for later edits and uninstall. Key changes bind new keys before retiring old ones. Disabling tmux options preserves running values and applies to new servers. Aggregate slice installation supports the user manager only, and reload failures are reported explicitly. See [configuration behavior](https://github.com/lyfuci/ai-terminal-manager/blob/main/docs/usage.md#configuration-changes).
 
-Launch with `atm claude` / `atm codex` / `atm pi` / `atm gemini` / `atm opencode` / `atm agy` to run inside a cgroup memory gate. It is on by default and
+Launch with `atm claude` / `atm codex` / `atm pi` / `atm gemini` / `atm opencode` / `atm agy` to run inside a cgroup memory gate (add other AI CLIs via `atm config harness.commands cursor-agent,copilot` so `atm <cmd>` and the sidebar recognize them too). It is on by default and
 sized to the machine (`memory.high` / `memory.max` are `auto`: Max = 35% of RAM with a 4G floor, High = 80% of
 Max), so a normal working session is never throttled while a runaway one is contained. Plain `claude` stays
 unlimited — the prefix is the choice. `atm doctor` reports any session that is actually being throttled, and the

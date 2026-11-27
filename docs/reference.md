@@ -130,7 +130,8 @@ bind-key A display-popup -E -w 80% -h 70% 'atm pick --here'
   编号 = `prefix + q` 屏幕上标的数字，按数字或回车指定换进哪格；历史会话同样适用），
   `^X` 把选中的格子收进 `bg`，`Tab` 切来源，`^R` 重建索引，`^C` 退出。
 - 列表每秒刷一次 `list-panes`，标题直接用 pane 标题 —— Claude Code 自己会把它设成 `✳ <任务名>`，
-  所以**不需要反查会话 id**。
+  所以**不需要反查会话 id**。不发 OSC 标题的 CLI（如 `agy` 或部分自定义 harness）在 tmux 里会留着宿主机名占位，
+  侧栏会自动把它回退成 `<命令>  <目录名>`；从 atm 恢复 `agy` 会话时也会顺手设好初始标题 `AG · <标题>`。
 
 不进 TUI 的等价命令（脚本 / 键位里用）：
 
@@ -289,7 +290,7 @@ atm 只用其中 5 列：会话名（1）、window（2）、pane（5）、标题
 
 第 10 列是**用户实际敲的**命令行，所以两件事都得认：
 
-- **短写法**：claude / gemini 的 `-r`、opencode 的 `-s`（`restore._SHORT_FLAGS`，都来自各家 `--help` 实测）。
+- **短写法与别名**：claude / gemini 的 `-r`、opencode 的 `-s`、agy 的 `-r` 与 `--resume`（`restore._SHORT_FLAGS` / `_EXTRA_FLAGS`，均来自各家 `--help` 实测；`agy -c` / `--continue` 不接会话 ID，刻意忽略）。
 - **会话名**：参数后面不一定是 id，常常是 `/rename` 或 `claude -n` 起的名字。规划时先按 id 查索引（来源必须一致），
   查不到再按会话名查：只在**同一来源、同一个 cwd** 里找（`claude -r <名字>` 自己就只找当前项目目录）。
   **只有参数后面就这一个词**时才拿它当名字，而且比的是会话文件里**最后一次**改名的**原文**（不经清洗截断）。
@@ -484,6 +485,7 @@ atm config --reset                # 全部默认
 | `[memory]` | `slice-high` / `slice-max`（默认 `auto` = 物理内存 50% / 65%，或写死 `24G`） | atm 写的 `atm-ai.slice` 按新数重写 + `daemon-reload`；你自己写的单元不动 |
 | `[keys]` | `conf-path`（空串 = ~/.tmux.conf）/ `pick`（默认 a）/ `sidebar`（默认 b）/ `popup-width`（80%）/ `popup-height`（70%） | 键位块已装的话重写 + 对运行中的 server 重绑，成功后才解绑旧键；没装就提示先 `atm install` |
 | `[tmux]` | `mouse` / `focus-events` / `history-limit`（0 = 不写）/ `base-index`（0 或 1）/ `renumber-windows` / `extended-keys`（默认开，需终端支持）/ `extended-keys-format`（默认 `auto`：3.5+ 且探测成功用 `csi-u`，否则不写；空串不接管；显式 `xterm` / `csi-u` 须运行中的 server 版本 3.5+ 且能力探测成功） | 写进 `~/.tmux.conf` **最前面**的独立 marker 块（你后面写的任何一行都能盖掉它）+ 开启的选项对运行中的 server `set -g`；关闭只撤文件设置，运行中的值不动，变更对新 server 生效。全关时整块删掉 |
+| `[harness]` | `commands`（默认空串，逗号分隔的可执行文件名，如 `cursor-agent,copilot`；环境变量 `ATM_HARNESS_COMMANDS`） | 允许 `atm <命令> [参数...]` 进同一套 cgroup 内存闸门、在侧栏与 `atm health` 中识别为 AI 进程、并在 `atm doctor` 与 shell 补全里体现；保存前严格校验 ASCII 命令名、去重保序，并拒绝 `atm` 内置子命令名 |
 
 `[tmux]` 除组合键外默认全部「不写」：开了才写 `set -g mouse on`，关了也不写 `off`。组合键 2026-10-18 起默认开（Pi / Claude Code 的 Shift+Enter 需要），所以 `atm install` 会写一个只有 `set -g extended-keys on`（3.5+ 再加 `csi-u` 格式）的块。
 `atm uninstall` 一起删键位块、持久化块、tmux 选项块和 atm 写的 slice。
@@ -734,7 +736,7 @@ scope   current = 2633M      ← 比软上限高出 600M，一直下不来
 - 连接一律 `mode=ro`（硬规则第 1 条：别人的数据只读），库被锁/版本对不上就当这个源不存在
 - 恢复：`opencode --session <id>`（TUI）；`opencode run -s <id>` 是非交互那条
 
-**Antigravity CLI (`agy`)** `~/.gemini/antigravity-cli/conversation_summaries.db`（SQLite 主索引 + 按会话拆分的库与转录）
+**Antigravity CLI (`agy`)** `~/.gemini/antigravity-cli/conversation_summaries.db`（SQLite 主索引 + 按会话拆分的库与转录；可用 `ATM_AGY_DIR` 覆盖根目录）
 
 实测语料：本机真实 `~/.gemini/antigravity-cli/` 目录。来源标记 `AG`。
 
@@ -753,9 +755,9 @@ scope   current = 2633M      ← 比软上限高出 600M，一直下不来
   `<USER_REQUEST>…</USER_REQUEST>\n<ADDITIONAL_METADATA>…</ADDITIONAL_METADATA>` 里，必须先提取 `<USER_REQUEST>`
   内部正文再走 `is_junk_prompt` / `clean_title`，否则外层 XML 块会被 `strip_wrapper_blocks` 整段剥空
 - **缓存粒度与路径碰撞**：合成路径 `<db>#<conversation_id>`，体积优先取 `conversations/<id>.db`（回退 `transcript.jsonl`）。
-  由于默认目录位于 `~/.gemini/antigravity-cli/`，`index._cached_source` 必须在匹配 `/.gemini/` 之前先判
-  `/.gemini/antigravity-cli/`，否则 `--source gemini` 会误删 `agy` 缓存
-- 恢复：`agy --conversation <id>`（无短选项；`-c` 只恢复最近一条，不接受会话 ID）
+  由于默认目录位于 `~/.gemini/antigravity-cli/`，且 `ATM_AGY_DIR` 可指向任意目录，`index._cached_source` 必须在匹配 `/.gemini/` 之前先判
+  `/.gemini/antigravity-cli/` 与 `/conversation_summaries.db#`，否则 `--source gemini` 会误删 `agy` 缓存
+- 恢复：`agy --conversation <id>`（实测 `--resume <id>` 与 `-r <id>` 为同义别名，`atm restore` 均识别；`-c` / `--continue` 只恢复最近一条，不接受会话 ID）。`dispatch` 投递 `agy` 时会补设初始 pane 标题 `AG · <标题>`（失败静默跳过），侧栏也会把默认宿主机名标题回退为 `agy  <目录名>`
 
 **所有会话文件一律只读。** 不原地改、不整理、不删。
 

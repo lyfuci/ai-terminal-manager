@@ -190,12 +190,18 @@ def _cached_source(path: str, cached: CachedEntry) -> Source | None:
     if "/.pi/" in path:
         return Source.PI
     # ⚠️ agy 默认在 ~/.gemini/antigravity-cli/...，必须在检查 /.gemini/ 之前先判，
-    # 否则 --source gemini 会把 agy 的负结果缓存误判成 GEMINI 抹掉。
-    if "/.gemini/antigravity-cli/" in path or "/antigravity-cli/" in path:
+    # 否则 --source gemini 会把 agy 的负结果缓存误判成 GEMINI 抹掉；
+    # 同时识别自定义 ATM_AGY_DIR 下的 `<custom>/conversation_summaries.db#<id>`。
+    if (
+        "/.gemini/antigravity-cli/" in path
+        or "/antigravity-cli/" in path
+        or f"/{agy.DB_NAME}#" in path
+        or path.startswith(f"{agy.DB_NAME}#")
+    ):
         return Source.AGY
     if "/.gemini/" in path:
         return Source.GEMINI
-    if "/opencode/" in path:
+    if "/opencode/" in path or f"/{opencode.DB_NAME}#" in path:
         return Source.OPENCODE
     if "/.claude/" in path:
         return Source.CLAUDE

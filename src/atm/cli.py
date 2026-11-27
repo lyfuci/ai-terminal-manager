@@ -13,7 +13,7 @@ import json
 import logging
 import os
 import sys
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -39,12 +39,14 @@ LAUNCH_PROGRAMS = ("claude", "codex", "pi", "gemini", "opencode", "agy")
 _VERBOSE_FLAGS = {"-v": 1, "-vv": 2, "--verbose": 1}
 
 
-def _launch_args(argv: Sequence[str]) -> argparse.Namespace | None:
-    """`atm claude …` 不走 argparse。
+def _launch_args(
+    argv: Sequence[str], *, extra_programs: Collection[str] | None = None
+) -> argparse.Namespace | None:
+    """`atm claude …` / `atm <harness> …` 不走 argparse。
 
     REMAINDER 有个老毛病：第一个位置参数之前的 `--xxx` 仍会被当成 atm 自己的选项解析，
     `atm claude --resume x` 会报 unrecognized arguments。这里在 parse 之前把它截下来，
-    程序名后面的每一个字节都原样归 claude / codex / pi。前面允许带 atm 自己的 -v。
+    程序名后面的每一个字节都原样归目标程序。前面允许带 atm 自己的 -v。
     """
     verbose = 0
     i = 0
@@ -52,11 +54,43 @@ def _launch_args(argv: Sequence[str]) -> argparse.Namespace | None:
         verbose += _VERBOSE_FLAGS[argv[i]]
         i += 1
     rest = argv[i:]
-    if rest and rest[0] in LAUNCH_PROGRAMS:
+    if not rest:
+        return None
+    program = rest[0]
+    if program in LAUNCH_PROGRAMS:
         return argparse.Namespace(
-            handler=_cmd_launch, program=rest[0], args=list(rest[1:]), verbose=verbose
+            handler=_cmd_launch, program=program, args=list(rest[1:]), verbose=verbose
+        )
+    if program.startswith("-"):
+        return None
+    config = _config_mod()
+    if program in config.RESERVED_SUBCOMMANDS:
+        return None
+    if extra_programs is None:
+        try:
+            configured = config.load().custom_harness_commands()
+        except config.ConfigError as exc:
+            return argparse.Namespace(handler=_cmd_config_error, error=exc, verbose=verbose)
+    else:
+        configured = tuple(extra_programs)
+    if program in configured:
+        return argparse.Namespace(
+            handler=_cmd_launch, program=program, args=list(rest[1:]), verbose=verbose
         )
     return None
+
+
+def _cmd_config_error(args: argparse.Namespace) -> int:
+    raise args.error
+
+
+def _harness_commands() -> tuple[str, ...]:
+    """读配置里的自定义 harness 命令；配置损坏时返回空元组，不阻断 help / doctor / watch。"""
+    config = _config_mod()
+    try:
+        return config.load().custom_harness_commands()
+    except config.ConfigError:
+        return ()
 
 
 def _setup_logging(verbose: int) -> None:
@@ -412,9 +446,13 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p_config.set_defaults(handler=_cmd_config)
 
-    # `atm claude …` / `atm codex …` / `atm pi …`：带闸门启动。参数原样透传，
-    # 所以这里不接管 -h —— `atm claude --help` 看到的是 claude 自己的帮助。
-    for program in LAUNCH_PROGRAMS:
+    # `atm claude …` / `atm codex …` / `atm pi …` 及 harness.commands：带闸门启动。
+    # 参数原样透传，所以这里不接管 -h —— `atm claude --help` 看到的是 claude 自己的帮助。
+    launch_programs = list(LAUNCH_PROGRAMS)
+    for program in _harness_commands():
+        if program not in launch_programs:
+            launch_programs.append(program)
+    for program in launch_programs:
         # 只为了出现在 `atm --help` 里；真正的分发在 main() 的 _launch_args 里。
         p_launch = sub.add_parser(
             program,
@@ -761,7 +799,9 @@ def _cmd_sidebar(args: argparse.Namespace) -> int:
     from . import sidebar_tui
 
     try:
-        return sidebar_tui.run_sidebar(memory=_memory_limit(args))
+        return sidebar_tui.run_sidebar(
+            memory=_memory_limit(args), extra_commands=_harness_commands()
+        )
     except sb.SidebarError as exc:
         print(f"atm: {exc}", file=sys.stderr)
         return EXIT_ERROR
@@ -869,11 +909,11 @@ def _doctor_report() -> dict:
         ("opencode", opencode_src),
         ("agy", agy_src),
     ):
-        root = mod.DEFAULT_ROOT
+        root = mod.default_root() if mod is agy_src else mod.DEFAULT_ROOT
         sources[name] = {
             "root": str(root),
             "exists": root.is_dir(),
-            "files": len(list(mod.discover())),
+            "files": len(list(mod.discover(root))),
         }
     legacy = codex_src.LEGACY_INDEX
     sources["codex"]["legacyIndex"] = {
@@ -901,9 +941,11 @@ def _doctor_report() -> dict:
     }
 
     memory: dict = {"cgroupAvailable": dispatch_mod.memory_limits_available()}
+    harnesses: dict[str, str | None] = {}
     config_error = None
     try:
         cfg = config.load()
+        harnesses = {program: shutil.which(program) for program in cfg.custom_harness_commands()}
         memory.update(
             {
                 "enabled": cfg.memory_enabled,
@@ -934,6 +976,7 @@ def _doctor_report() -> dict:
         "version": __import__("atm").__version__,
         "sources": sources,
         "clis": clis,
+        "harnesses": harnesses,
         "tmux": tmux_info,
         "persistence": persist,
         "memory": memory,
@@ -993,6 +1036,10 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     print("\n== CLI ==")
     for program, found in report["clis"].items():
         print(f"  {program}: {found or _('不在 PATH 里 —— 投递出去会失败')}")
+    if report["harnesses"]:
+        print(_("\n== 自定义 harness（harness.commands）=="))
+        for program, found in report["harnesses"].items():
+            print(f"  {program}: {found or _('不在 PATH 里 —— atm <命令> 启动会失败')}")
 
     print("\n== tmux ==")
     t = report["tmux"]
@@ -1032,7 +1079,7 @@ def _health_panes() -> tuple[Pane, ...]:
     if not tmux.has_server():
         return ()
     try:
-        return sidebar.running_panes(tmux.list_panes())
+        return sidebar.running_panes(tmux.list_panes(), extra_commands=_harness_commands())
     except tmux.TmuxError:
         return ()
 
@@ -1123,8 +1170,9 @@ def _health_watch() -> int:
             # 升级做到一半（解释器暂时不在）就下一轮再试，别让盯梢进程崩掉
             with contextlib.suppress(OSError):
                 _reexec_watch()
+        extra_commands = _harness_commands()
         try:
-            panes = sidebar.running_panes(tmux.list_panes())
+            panes = sidebar.running_panes(tmux.list_panes(), extra_commands=extra_commands)
             failures = 0
         except tmux.TmuxError:
             failures += 1
@@ -1137,7 +1185,7 @@ def _health_watch() -> int:
             if recorder is not None:
                 tracker.log = log
         result = health.sample([(p.id, p.pid) for p in panes], previous=tracker.last)
-        labels = {p.id: sidebar.pane_label(p) for p in panes}
+        labels = {p.id: sidebar.pane_label(p, extra_commands=extra_commands) for p in panes}
         changes = tracker.update(result, labels, now=time.time())
         if recorder is not None:
             for text in health.alerts(changes):

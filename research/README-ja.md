@@ -83,8 +83,8 @@
 9 桁ナノ秒の ISO タイムスタンプ（未初期化時は `0001-01-01 00:00:00+00:00` で、`last_user_input_time` や個別ファイルの mtime にフォールバック）を持つ。
 `parent_conversation_id` が非空または `nesting_depth > 0` のサブエージェント行は除外。`title` と `preview` がどちらも空のときは
 `brain/<id>/.system_generated/logs/transcript.jsonl` の `USER_INPUT` を走査し、`strip_wrapper_blocks` に `<ADDITIONAL_METADATA>` ごと消されないよう先に `<USER_REQUEST>…</USER_REQUEST>` の中身を取り出す。
-`<db>#<id>` の合成 `FileRef` と `conversations/<id>.db` のサイズを使い（接続は `mode=ro`）、既定パスが `~/.gemini/antigravity-cli/` 配下にあるため
-キャッシュ帰属判定では `/.gemini/` より先に `/antigravity-cli/` を判定する。復元：`agy --conversation <id>`（`-c` は直近 1 件のみで ID を取らない）。
+`<db>#<id>` の合成 `FileRef` と `conversations/<id>.db` のサイズを使い（接続は `mode=ro`）、`ATM_AGY_DIR` でルートを上書きでき、既定パスが `~/.gemini/antigravity-cli/` 配下にあるため
+キャッシュ帰属判定では `/.gemini/` より先に `/antigravity-cli/` と `/conversation_summaries.db#` を判定する。復元：`agy --conversation <id>`（`--resume` / `-r` は別名で `atm restore` も認識；`-c` / `--continue` は直近 1 件のみで ID を取らない）。
 
 **三者ともインジェクションのラッパーを除外する必要がある**：Codex は実測で本当の質問の前に 10865 文字の
 `<recommended_plugins>…</environment_context>` を差し込む。Claude は `<local-command-caveat>` / `<command-name>` の一群。

@@ -374,6 +374,51 @@ def test_gemini_filtered_build_preserves_agy_cache_under_dot_gemini(
     assert again.stats.from_cache == 2
 
 
+def test_custom_agy_root_negative_cache_attributed_to_agy(
+    claude_root: Path, codex_root: Path, tmp_path: Path
+) -> None:
+    """自定义 `ATM_AGY_DIR` 路径不含 `antigravity-cli`（甚至在 `.gemini/` 下）时，
+    负缓存仍归 `Source.AGY`。
+    """
+    dot_gemini = tmp_path / "home" / "user" / ".gemini"
+    gemini_dir = dot_gemini / "tmp"
+    custom_agy_dir = dot_gemini / "my-custom-agy"
+    write_agy_db(
+        custom_agy_dir,
+        [
+            {"conversation_id": "agy_ok", "title": "自定义目录正缓存"},
+            {"conversation_id": "agy_no_cwd", "workspace_uris": "[]"},
+        ],
+    )
+    roots = SourceRoots(
+        claude_root=claude_root,
+        codex_root=codex_root,
+        codex_legacy_index=tmp_path / "no-legacy.jsonl",
+        pi_root=tmp_path / "no-pi",
+        gemini_root=gemini_dir,
+        opencode_root=tmp_path / "no-opencode",
+        agy_root=custom_agy_dir,
+    )
+    cache_path = tmp_path / "cache.json"
+
+    first = index_mod.build(roots=roots, cache_path=cache_path)
+    assert first.stats.parsed == 1
+    assert first.stats.skipped == 1
+    before_keys = set(cache_mod.load(cache_path).entries)
+    assert len(before_keys) == 2
+
+    # 只扫 gemini 时不能误清自定义路径下的 agy 负缓存
+    index_mod.build(roots=roots, cache_path=cache_path, sources={Source.GEMINI})
+    assert set(cache_mod.load(cache_path).entries) == before_keys
+
+    # 只扫 agy 且删掉那条会话后，负缓存必须被正确归属为 AGY 并清理掉
+    (custom_agy_dir / "conversation_summaries.db").unlink()
+    write_agy_db(custom_agy_dir, [{"conversation_id": "agy_ok", "title": "自定义目录正缓存"}])
+    index_mod.build(roots=roots, cache_path=cache_path, sources={Source.AGY})
+    after_keys = set(cache_mod.load(cache_path).entries)
+    assert after_keys == {f"{custom_agy_dir / 'conversation_summaries.db'}#agy_ok"}
+
+
 def test_cache_not_rewritten_when_nothing_changed(
     claude_session: Path, claude_root: Path, codex_root: Path, tmp_path: Path
 ) -> None:

@@ -99,6 +99,7 @@ def _isolate_source_roots(tmp_path: Path, monkeypatch):
     from atm.sources import agy, claude, codex, gemini, opencode, pi
 
     isolated = tmp_path / "no-real-sessions"
+    monkeypatch.delenv("ATM_AGY_DIR", raising=False)
     for module in (agy, claude, codex, gemini, opencode, pi):
         monkeypatch.setattr(module, "DEFAULT_ROOT", isolated / module.__name__.rsplit(".", 1)[-1])
     monkeypatch.setattr(codex, "LEGACY_INDEX", isolated / "no-legacy.jsonl")

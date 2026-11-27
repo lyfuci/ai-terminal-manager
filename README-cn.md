@@ -100,7 +100,7 @@ atm 不为消除警告重启 server；外层终端/客户端组合键能力未�
 
 配置编辑不会固化环境变量覆盖；重置也会同步已安装的配置。`atm install --conf PATH` 保存 `keys.conf-path`，供后续编辑和卸载沿用。换键先绑新键再解绑旧键。关闭 tmux 选项保留运行中的值，变更对新 server 生效。总量 slice 只支持用户 manager，重载失败会明确报告。详见[配置变更](https://github.com/lyfuci/ai-terminal-manager/blob/main/docs/usage-cn.md#配置变更)。
 
-用 `atm claude` / `atm codex` / `atm pi` / `atm gemini` / `atm opencode` / `atm agy` 启动，会话就跑在 cgroup 内存闸门里。闸门默认开，数值按机器算
+用 `atm claude` / `atm codex` / `atm pi` / `atm gemini` / `atm opencode` / `atm agy` 启动，会话就跑在 cgroup 内存闸门里（其他 AI CLI 可通过 `atm config harness.commands cursor-agent,copilot` 接入，同样支持 `atm <命令>` 与侧栏识别）。闸门默认开，数值按机器算
 （`memory.high` / `memory.max` 默认 `auto`：Max = 物理内存 35%、下限 4G，High = Max 的 80%）——
 正常干活的会话不会被限流，失控的那个被兜住。直接敲 `claude` 仍然不受限——前缀即选择。
 `atm doctor` 会报出**正在被限流**的会话；侧栏里哪格一卡住（回收 / IO / CPU / 进程卡在 D 状态）就标 `⚠`。见 [docs/usage-cn.md](docs/usage-cn.md)。

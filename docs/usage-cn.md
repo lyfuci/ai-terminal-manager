@@ -204,6 +204,14 @@ live 成功必须读回确认。无关修改、未编辑该项直接保存不重
 组合键诊断只用固定翻译原因；不展示任意子进程输出，未知版本/键值记为未知。
 
 `atm codex …` / `atm pi …` / `atm gemini …` / `atm opencode …` / `atm agy …` 同理。`prefix + a` 投递和侧栏恢复用的是同一套设置。
+想让其它 AI CLI（如 `cursor-agent`、`copilot`、`qwen`、`hermes`）也通过同一套内存闸门启动、并在侧栏里按 AI 进程置顶加粗显示，写进 `harness.commands`（环境变量 `ATM_HARNESS_COMMANDS`；禁止占用 `atm` 内置子命令名）：
+
+```bash
+atm config harness.commands cursor-agent,copilot
+atm cursor-agent --help        # 进 cgroup 闸门启动；参数原样透传
+```
+
+`atm doctor` 也会检查已配置的自定义 harness 是否在 `PATH` 里。若 Antigravity CLI 的数据不在默认的 `~/.gemini/antigravity-cli`，可用 `ATM_AGY_DIR` 指定包含 `conversation_summaries.db` 的目录。
 `atm install` 还会写一个总量 `atm-ai.slice`（物理内存的 50% / 65%），N 个会话加起来也压不垮机器；
 `atm doctor` 两层都报。默认值怎么来的见 [reference.md](reference.md#内存闸门默认开)。
 

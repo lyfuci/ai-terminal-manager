@@ -77,10 +77,12 @@ class GroupMode(StrEnum):
         return order[(order.index(self) + 1) % len(order)]
 
 
-_AGENT_NAME = {
+_AGENT_NAME: dict[Source, str] = {
     Source.CLAUDE: "Claude Code",
     Source.CODEX: "Codex",
     Source.PI: "Pi",
+    Source.GEMINI: "Gemini CLI",
+    Source.OPENCODE: "opencode",
     Source.AGY: "Antigravity",
 }
 
@@ -346,7 +348,7 @@ class _SessionPicker(_Screen):
             ("↑↓ / ^N ^P", _("移动")),
             ("PgUp / PgDn", _("翻页")),
             ("Home / End", _("到头 / 到尾")),
-            ("Tab", _("切来源：全部 → Claude → Codex → Pi")),
+            ("Tab", _("切来源：全部 → Claude → Codex → Pi → Gemini → opencode → agy")),
             ("^G", _("切聚合：目录 → agent → 平铺")),
             ("^U / ^W", _("清空搜索 / 删掉最后一个词")),
             ("Enter", _("选中，进入下一步：投到哪个 pane")),
