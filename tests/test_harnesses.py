@@ -406,6 +406,7 @@ def test_core_index_layer_ast_has_no_forbidden_imports() -> None:
         SRC_ATM / "jsonl.py",
         SRC_ATM / "text.py",
         SRC_ATM / "index.py",
+        SRC_ATM / "health.py",
         SRC_ATM / "titles.py",
         *(SRC_ATM / "sources").rglob("*.py"),
     ]
@@ -453,6 +454,10 @@ def test_core_index_layer_ast_has_no_forbidden_imports() -> None:
             {"atm.tmux", "curses", "atm.config", "atm.dispatch", "atm.restore", "atm.sidebar"},
         ),
         ("atm.restore", {"atm.sources.claude", "atm.sources.pi"}),
+        (
+            "atm.health",
+            {"atm.tmux", "curses", "atm.config", "atm.restore", "atm.harnesses"},
+        ),
         ("atm.titles", {"atm.tmux", "curses", "atm.config"}),
     ],
 )
