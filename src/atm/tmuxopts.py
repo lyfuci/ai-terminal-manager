@@ -24,7 +24,7 @@ from pathlib import Path
 
 from . import config as config_mod
 from . import conflicts as conflicts_mod
-from . import tmux
+from . import tmux, tmux_compat
 from .i18n import _
 from .install import _backup, _has_marker, _read, _strip_block
 
@@ -95,9 +95,9 @@ SPECS: dict[str, OptionSpec] = {
     "pane-titles": OptionSpec(
         field="tmux_pane_titles",
         tmux_names=("pane-border-status", "pane-border-format"),
-        active=bool,
+        active=lambda v: config_mod.pane_titles_position(v) != "off",
         on=lambda v: [
-            ["set-option", "-g", "pane-border-status", "top"],
+            ["set-option", "-g", "pane-border-status", config_mod.pane_titles_position(v)],
             ["set-option", "-g", "pane-border-format", tmux.pane_border_format()],
         ],
     ),
@@ -387,6 +387,39 @@ def _suffix(c: conflicts_mod.Conflict) -> str:
     if c.after_atm_block:
         marks.append(_("在 atm 的块之后"))
     return f"   ({', '.join(marks)})" if marks else ""
+
+
+def compatibility_findings(
+    cfg: config_mod.Config, *, include_popup: bool = False
+) -> tuple[tmux_compat.CompatibilityFinding, ...]:
+    """结合当前配置与运行中 tmux server 版本，返回兼容性发现。"""
+    pane_pos = config_mod.pane_titles_position(cfg.tmux_pane_titles)
+    ext_enabled = bool(cfg.tmux_extended_keys)
+    ext_format = cfg.tmux_extended_keys_format
+    if not (
+        include_popup
+        or ext_enabled
+        or config_mod.explicit_key_format(ext_format)
+        or pane_pos == "top"
+    ):
+        return ()
+    version = tmux.server_version()
+    if version is None:
+        return ()
+    return tmux_compat.evaluate(
+        server_version=version,
+        pane_border_status=pane_pos,
+        popup_used=include_popup,
+        extended_keys_enabled=ext_enabled,
+        extended_keys_format=ext_format,
+    )
+
+
+def format_compatibility_note(finding: tmux_compat.CompatibilityFinding) -> str:
+    prefix = "❌" if finding.blocking else "⚠"
+    issue = f"[{finding.issue}] " if finding.issue else ""
+    advice = f" — {finding.advice}" if finding.advice else ""
+    return f"{prefix} {issue}{finding.summary}{advice}"
 
 
 def sync(cfg: config_mod.Config, *, conf_path: Path | None = None) -> TmuxOptsResult:

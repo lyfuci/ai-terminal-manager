@@ -294,6 +294,8 @@ class ConfigEditor(_Screen):
             return _("0 或 1") if key == "tmux.base-index" else _("非负整数")
         if key == "tmux.extended-keys-format":
             return _("空串（不接管）/ xterm / csi-u")
+        if key == "tmux.pane-titles":
+            return _("off / top / bottom（兼容 true / false）")
         if key == "keys.conf-path":
             return _("文件路径；空串 = ~/.tmux.conf")
         if key == "memory.slice":

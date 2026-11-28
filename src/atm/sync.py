@@ -94,7 +94,9 @@ def apply_changes_checked(
         tmux_result = _sync_tmux_options(new, conf_path)
         notes += tmux_result.notes
         format_confirmed = tmux_result.format_confirmed
-        if not old.tmux_pane_titles and new.tmux_pane_titles:
+        old_pos = config_mod.pane_titles_position(old.tmux_pane_titles)
+        new_pos = config_mod.pane_titles_position(new.tmux_pane_titles)
+        if old_pos == "off" and new_pos != "off":
             _publish_titles_once(new)
     if _changed(old, new, _KEY_FIELDS):
         notes += _sync_keys(old, new, conf_path)
@@ -129,6 +131,9 @@ def _sync_tmux_options(cfg: config_mod.Config, conf_path: Path | None) -> SyncRe
     elif result.live_error:
         notes.append(_("tmux 选项对运行中的 server 生效失败：{err}").format(err=result.live_error))
     notes += tmuxopts.report_lines(result)
+    for finding in tmuxopts.compatibility_findings(cfg):
+        if not finding.blocking:
+            notes.append(tmuxopts.format_compatibility_note(finding))
     return SyncResult(
         tuple(n for n in notes if n),
         result.applied_live

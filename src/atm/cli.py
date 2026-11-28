@@ -22,7 +22,7 @@ from . import cache as cache_mod
 from . import dispatch as dispatch_mod
 from . import harnesses as harnesses_mod
 from . import index as index_mod
-from . import tmux
+from . import tmux, tmux_compat
 from .dispatch import DispatchError, DispatchTarget, TargetKind
 from .i18n import _
 from .model import SOURCE_TAG, SessionEntry, SessionIndex, Source
@@ -912,11 +912,13 @@ def _doctor_report() -> dict:
 
     clis = {program: shutil.which(program) for program in LAUNCH_PROGRAMS}
 
-    tmux_info = {
+    server_running = tmux.is_installed() and tmux.has_server()
+    key_status = tmux.key_options_status()
+    tmux_info: dict[str, object] = {
         "installed": tmux.is_installed(),
-        "serverRunning": tmux.is_installed() and tmux.has_server(),
+        "serverRunning": server_running,
         "insideTmux": tmux.inside_tmux(),
-        "keyOptions": tmux.key_options_status().to_json(),
+        "keyOptions": key_status.to_json(),
     }
 
     st = _persist_mod().status()
@@ -931,8 +933,10 @@ def _doctor_report() -> dict:
     memory: dict = {"cgroupAvailable": dispatch_mod.memory_limits_available()}
     harnesses: dict[str, str | None] = {}
     config_error = None
+    cfg_loaded = None
     try:
         cfg = config.load()
+        cfg_loaded = cfg
         harnesses = {program: shutil.which(program) for program in cfg.custom_harness_commands()}
         memory.update(
             {
@@ -952,6 +956,44 @@ def _doctor_report() -> dict:
         }
     except config.ConfigError as exc:
         config_error = str(exc)
+
+    parsed_version = None
+    if server_running:
+        parsed_version = (
+            tmux_compat.parse_tmux_version(key_status.server_version) or tmux.server_version()
+        )
+    live_border = tmux.live_pane_border_status() if server_running else None
+    cfg_border = (
+        config.pane_titles_position(cfg_loaded.tmux_pane_titles) if cfg_loaded is not None else None
+    )
+    if live_border in ("top", "bottom"):
+        effective_border = live_border
+    elif cfg_border in ("top", "bottom"):
+        effective_border = cfg_border
+    else:
+        effective_border = live_border or cfg_border
+    ext_enabled = (
+        cfg_loaded.tmux_extended_keys
+        if cfg_loaded is not None
+        else (key_status.extended_keys in ("on", "always"))
+    )
+    ext_format = (
+        cfg_loaded.tmux_extended_keys_format
+        if cfg_loaded is not None
+        else (key_status.extended_keys_format or "")
+    )
+    compat_findings = tmux_compat.evaluate(
+        server_version=parsed_version,
+        pane_border_status=effective_border,
+        popup_used=True,
+        extended_keys_enabled=ext_enabled,
+        extended_keys_format=ext_format,
+    )
+    tmux_info["version"] = parsed_version.text if parsed_version is not None else None
+    tmux_info["compatibility"] = {
+        "ok": not any(f.blocking for f in compat_findings),
+        "findings": [f.to_json() for f in compat_findings],
+    }
 
     result = index_mod.build()
     stats = result.stats
@@ -1000,6 +1042,15 @@ def _report_key_options(info: dict) -> None:
     print(_("  外层终端/客户端的组合键能力未验证；设置成功不等于真实 Shift+Enter 可用"))
 
 
+def _report_tmux_compatibility(findings: Sequence[dict]) -> None:
+    for finding in findings:
+        prefix = "❌" if finding["blocking"] else "⚠"
+        issue = f"[{finding['issue']}] " if finding["issue"] else ""
+        print(f"  {prefix} {issue}{finding['summary']}")
+        if finding["advice"]:
+            print(_("    建议: {advice}").format(advice=finding["advice"]))
+
+
 def _cmd_doctor(args: argparse.Namespace) -> int:
     report = _doctor_report()
     if args.json:
@@ -1042,6 +1093,7 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
         )
         print(_("  当前在 tmux 里: {v0}").format(v0=_("是") if t["insideTmux"] else _("否")))
     _report_key_options(t["keyOptions"])
+    _report_tmux_compatibility(t["compatibility"]["findings"])
 
     print(_("\n== 持久化（resurrect + continuum）=="))
     _report_persist(_persist_mod().status())
@@ -1510,6 +1562,10 @@ def _cmd_install(args: argparse.Namespace) -> int:
             print(f"  {line}")
 
     if args.print:
+        compat_findings = _tmuxopts_mod().compatibility_findings(cfg, include_popup=True)
+        if compat_findings:
+            print()
+            _print_install_compat_warnings(compat_findings)
         return EXIT_OK
 
     if not args.yes:
@@ -1562,7 +1618,23 @@ def _cmd_install(args: argparse.Namespace) -> int:
         writes_format = any(a[2] == "extended-keys-format" for a in opts_plan.commands)
         format_confirmed = not writes_format or opts_result.applied_live
     _apply_boot_hook(cfg, conf_path)
+    compat_findings = [
+        f for f in _tmuxopts_mod().compatibility_findings(cfg, include_popup=True) if not f.blocking
+    ]
+    if compat_findings:
+        print()
+        _print_install_compat_warnings(compat_findings)
     return EXIT_OK if format_confirmed else EXIT_ERROR
+
+
+def _print_install_compat_warnings(findings: Sequence) -> None:
+    print(_("tmux 兼容性提示："))
+    for finding in findings:
+        prefix = "❌" if finding.blocking else "⚠"
+        issue = f"[{finding.issue}] " if finding.issue else ""
+        print(f"  {prefix} {issue}{finding.summary}")
+        if finding.advice:
+            print(_("    建议: {advice}").format(advice=finding.advice))
 
 
 def _apply_boot_hook(cfg, conf_path: Path | None) -> None:
@@ -1876,7 +1948,12 @@ def _cmd_config(args: argparse.Namespace) -> int:
             _sync_mod().validate_changes(old_cfg, cfg, format_requested=format_requested)
             path = config.save(cfg)
             print(f"{args.key} = {args.value} → {path}")
-            return _apply_config_changes(old_cfg, cfg, format_requested=format_requested)
+            rc = _apply_config_changes(old_cfg, cfg, format_requested=format_requested)
+            if old_cfg == cfg and args.key.startswith("tmux."):
+                for finding in _tmuxopts_mod().compatibility_findings(cfg):
+                    if not finding.blocking:
+                        print(_tmuxopts_mod().format_compatibility_note(finding))
+            return rc
     except config.ConfigError as exc:
         print(f"atm: {exc}", file=sys.stderr)
         return EXIT_ERROR

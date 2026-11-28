@@ -570,7 +570,18 @@ EN: dict[str, str] = {
     "逗号分隔的命令名（如 cursor-agent,aider）；空串 = 无": "comma-separated command names (e.g. cursor-agent,aider); empty = none",
     "\n== 自定义 harness（harness.commands）==": "\n== Custom harnesses (harness.commands) ==",
     "不在 PATH 里 —— atm <命令> 启动会失败": "not on PATH — launching via atm <cmd> will fail",
-    "每格顶边显示 AI 会话标题（开启 pane-border-status，并同步 agy 等不设标题 CLI 的会话名）": "show AI session titles on each pane's top border (enables pane-border-status and syncs live titles for CLIs like agy)",
+    "每格边框显示 AI 会话标题：off（关）/ top（顶边）/ bottom（底边），开启 pane-border-status 并同步 agy 等不设标题 CLI 的会话名": "show AI session titles on each pane's border: off / top / bottom (enables pane-border-status and syncs live titles for CLIs like agy)",
+    "{key} 只能是 off、top 或 bottom（兼容 true/false），收到 {value!r}": "{key} must be off, top, or bottom (true/false also accepted); got {value!r}",
+    "off / top / bottom（兼容 true / false）": "off / top / bottom (true / false compatible)",
+    "运行中的 tmux server {version} 低于 3.2，不支持 display-popup（浮层选择器会失败）": "Running tmux server {version} is older than 3.2 and does not support display-popup (popup picker will fail)",
+    "升级 tmux 到 3.2+，或直接用 `atm pick`": "Upgrade tmux to 3.2+, or run `atm pick` directly in a pane",
+    "运行中的 tmux server {version} 低于 3.2，不支持 extended-keys（Shift+Enter 等扩展键无效）": "Running tmux server {version} is older than 3.2 and does not support extended-keys (modified keys such as Shift+Enter will not work)",
+    "升级 tmux 到 3.2+，或执行 `atm config tmux.extended-keys false`": "Upgrade tmux to 3.2+, or run `atm config tmux.extended-keys false`",
+    "改用 `atm config tmux.extended-keys-format auto`（或空串），或升级 tmux 到 3.5+": "Switch to `atm config tmux.extended-keys-format auto` (or empty), or upgrade tmux to 3.5+",
+    "tmux {version} 开启 pane-border-status=top 会触发上游缺陷（tmux/tmux#4715，另见 #4823）：水平窗格边框无法用鼠标拖拽调大小（3.6a 中的 #4720 未完全修复 top 模式）": "tmux {version} with pane-border-status=top hits upstream bug tmux/tmux#4715 (see also #4823): horizontal pane borders cannot be mouse-dragged to resize (#4720 in 3.6a did not resolve top mode)",
+    "将 tmux.pane-titles 改为 bottom（或 off），或升级到确认包含完整修复的 tmux 版本": "Set tmux.pane-titles to bottom (or off), or upgrade to a tmux release confirmed to include the complete fix",
+    "    建议: {advice}": "    Advice: {advice}",
+    "tmux 兼容性提示：": "tmux compatibility notices:",
 }
 
 JA: dict[str, str] = {
@@ -1135,7 +1146,18 @@ JA: dict[str, str] = {
     "逗号分隔的命令名（如 cursor-agent,aider）；空串 = 无": "カンマ区切りのコマンド名（例：cursor-agent,aider）；空文字 = なし",
     "\n== 自定义 harness（harness.commands）==": "\n== カスタム harness（harness.commands）==",
     "不在 PATH 里 —— atm <命令> 启动会失败": "PATH にありません —— atm <コマンド> の起動は失敗します",
-    "每格顶边显示 AI 会话标题（开启 pane-border-status，并同步 agy 等不设标题 CLI 的会话名）": "各ペインの上枠に AI セッションのタイトルを表示（pane-border-status を有効化し、agy 等のタイトルをリアルタイム同期）",
+    "每格边框显示 AI 会话标题：off（关）/ top（顶边）/ bottom（底边），开启 pane-border-status 并同步 agy 等不设标题 CLI 的会话名": "各ペインの枠に AI セッションのタイトルを表示: off（無効）/ top（上枠）/ bottom（下枠）。pane-border-status を有効化し、agy 等のタイトルをリアルタイム同期",
+    "{key} 只能是 off、top 或 bottom（兼容 true/false），收到 {value!r}": "{key} は off・top・bottom のいずれか（true/false 互換）である必要があります。受け取った値: {value!r}",
+    "off / top / bottom（兼容 true / false）": "off / top / bottom（true / false 互換）",
+    "运行中的 tmux server {version} 低于 3.2，不支持 display-popup（浮层选择器会失败）": "稼働中の tmux サーバー {version} は 3.2 未満のため display-popup に非対応です（ポップアップピッカーが失敗します）",
+    "升级 tmux 到 3.2+，或直接用 `atm pick`": "tmux を 3.2+ に更新するか、ペイン内で直接 `atm pick` を実行してください",
+    "运行中的 tmux server {version} 低于 3.2，不支持 extended-keys（Shift+Enter 等扩展键无效）": "稼働中の tmux サーバー {version} は 3.2 未満のため extended-keys に非対応です（Shift+Enter などの拡張キーが効きません）",
+    "升级 tmux 到 3.2+，或执行 `atm config tmux.extended-keys false`": "tmux を 3.2+ に更新するか、`atm config tmux.extended-keys false` を実行してください",
+    "改用 `atm config tmux.extended-keys-format auto`（或空串），或升级 tmux 到 3.5+": "`atm config tmux.extended-keys-format auto`（または空文字）にするか、tmux を 3.5+ に更新してください",
+    "tmux {version} 开启 pane-border-status=top 会触发上游缺陷（tmux/tmux#4715，另见 #4823）：水平窗格边框无法用鼠标拖拽调大小（3.6a 中的 #4720 未完全修复 top 模式）": "tmux {version} で pane-border-status=top を有効にすると既知の不具合（tmux/tmux#4715、#4823 も参照）に当たり、水平ペイン境界をマウスドラッグでリサイズできません（3.6a の #4720 でも top モードは未修正です）",
+    "将 tmux.pane-titles 改为 bottom（或 off），或升级到确认包含完整修复的 tmux 版本": "tmux.pane-titles を bottom（または off）に変更するか、完全な修正が含まれることが確認された tmux バージョンへ更新してください",
+    "    建议: {advice}": "    推奨: {advice}",
+    "tmux 兼容性提示：": "tmux 互換性の注意:",
 }
 
 CATALOG: dict[str, dict[str, str]] = {"en": EN, "ja": JA}

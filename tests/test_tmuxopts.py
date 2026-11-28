@@ -229,3 +229,22 @@ def test_conf_line_quotes_special_values_cleanly() -> None:
         tmuxopts._conf_line(["set-option", "-g", "status-right", "a'b $HOME"])
         == 'set -g status-right "a\'b \\$HOME"'
     )
+
+
+def test_pane_titles_supports_bottom_and_off_positions(conf: Path, live) -> None:
+    plan_off = tmuxopts.build_plan(off(tmux_pane_titles="off"), conf_path=conf)
+    assert plan_off.enabled == ()
+
+    plan_bottom = tmuxopts.build_plan(off(tmux_pane_titles="bottom"), conf_path=conf)
+    assert plan_bottom.enabled == ("pane-titles",)
+    fmt = tmux.pane_border_format()
+    assert plan_bottom.block.splitlines()[1:-1] == [
+        "set -g pane-border-status bottom",
+        f"set -g pane-border-format '{fmt}'",
+    ]
+    res = tmuxopts.apply(plan_bottom)
+    assert res.written and res.applied_live
+    assert live == [
+        ["set-option", "-g", "pane-border-status", "bottom"],
+        ["set-option", "-g", "pane-border-format", fmt],
+    ]
