@@ -21,7 +21,7 @@ from pathlib import Path
 
 from . import tmux
 from .i18n import _
-from .model import SOURCE_TAG, UNTITLED, SessionEntry, Source
+from .model import RESUME_PROGRAMS, SOURCE_TAG, UNTITLED, SessionEntry, Source
 from .text import strip_control, truncate_display
 from .tmux import Pane, SplitDirection, TmuxError
 
@@ -318,27 +318,6 @@ def memory_limits_available() -> bool:
         return "memory" in controllers.read_text()
     except OSError:
         return False
-
-
-RESUME_PROGRAMS: dict[Source, tuple[str, ...]] = {
-    # 实测 `claude --help`：`-r, --resume [value]  Resume a conversation by session ID`
-    Source.CLAUDE: ("claude", "--resume"),
-    # 实测 `codex resume --help`：`Usage: codex resume [OPTIONS] [SESSION_ID] [PROMPT]`
-    Source.CODEX: ("codex", "resume"),
-    # 上游文档 sessions.md：`--session <path|id>  Use a specific session file or partial session ID`
-    # （未在真机验证过，本机没装 pi。）
-    Source.PI: ("pi", "--session"),
-    # 实测 `gemini --help`：`-r, --resume  Resume a previous session.`
-    # 只吃**完整 UUID**（或纯数字序号），且只在会话所属项目的 cwd 下才找得到。
-    # 细节见 sources/gemini.py。
-    Source.GEMINI: ("gemini", "--resume"),
-    # 实测 `opencode --help`：`-s, --session  session id to continue`
-    # （TUI 和 `opencode run` 都认这个参数）
-    Source.OPENCODE: ("opencode", "--session"),
-    # 实测 `agy --help`：`--conversation <id>`（同 `--resume` / `-r`）按 ID 恢复对话；
-    # `-c` / `--continue` 只恢复最近一条，不接 ID
-    Source.AGY: ("agy", "--conversation"),
-}
 
 
 class TargetKind(StrEnum):

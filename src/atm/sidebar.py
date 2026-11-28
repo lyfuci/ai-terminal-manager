@@ -14,21 +14,20 @@
 from __future__ import annotations
 
 import contextlib
-import socket
 from collections.abc import Collection
 from dataclasses import dataclass
 from enum import StrEnum
 
-from . import tmux
+from . import titles, tmux
 from .i18n import _
+from .titles import is_ai_command
+from .titles import is_placeholder_title as _is_placeholder_title
 from .tmux import Pane, TmuxError
 
 SIDEBAR_WIDTH = 32
 PARK_WINDOW = "bg"
 SIDEBAR_TITLE = "atm"
-
-# 侧栏把这些命令的格子排在前面 —— 它们才是「后台 AI 进程」，其余 pane 只是顺带列出。
-AI_COMMANDS = frozenset({"claude", "codex", "pi", "gemini", "opencode", "agy"})
+AI_COMMANDS = titles.AI_COMMANDS
 
 
 class SidebarError(RuntimeError):
@@ -39,29 +38,18 @@ class SidebarError(RuntimeError):
 
 
 def is_ai_pane(pane: Pane, *, extra_commands: Collection[str] = ()) -> bool:
-    return pane.current_command in AI_COMMANDS or pane.current_command in extra_commands
-
-
-def _is_placeholder_title(title: str, *, hostname: str | None = None) -> bool:
-    """tmux 默认把没改过标题的 pane 设为宿主机名；不发 OSC 标题的 CLI（如 agy）需回退。"""
-    cleaned = title.strip()
-    if not cleaned:
-        return True
-    host = socket.gethostname() if hostname is None else hostname
-    if not host:
-        return False
-    candidates = {host.lower(), host.split(".", 1)[0].lower()}
-    return cleaned.lower() in candidates
+    return is_ai_command(pane.current_command, extra_commands=extra_commands)
 
 
 def pane_label(
     pane: Pane, *, extra_commands: Collection[str] = (), hostname: str | None = None
 ) -> str:
-    """一格在列表里怎么称呼：AI 进程用它自设的标题（✳ 任务名），否则用 命令 + 目录名。"""
-    if is_ai_pane(pane, extra_commands=extra_commands) and not _is_placeholder_title(
-        pane.title, hostname=hostname
-    ):
-        return pane.title
+    """一格在列表里的称呼：AI 优先 @atm_title，其次自设标题（✳ 任务名），否则命令 + 目录。"""
+    if is_ai_pane(pane, extra_commands=extra_commands):
+        if pane.atm_title.strip():
+            return pane.atm_title.strip()
+        if not _is_placeholder_title(pane.title, hostname=hostname):
+            return pane.title
     base = pane.current_path.rstrip("/").rsplit("/", 1)[-1] or pane.current_path
     return f"{pane.current_command}  {base}"
 

@@ -53,6 +53,35 @@ def test_extended_keys_change_syncs_tmux_option(conf: Path) -> None:
     assert "extended-keys-format" not in text
 
 
+def test_pane_titles_enabled_triggers_immediate_publish_when_live(
+    conf: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from atm import cli
+
+    calls: list[list[str]] = []
+    published: list[tuple[str, ...]] = []
+    monkeypatch.setattr(tmux, "has_server", lambda: True)
+    monkeypatch.setattr(tmux, "run", lambda args, **kw: calls.append(list(args)) or "")
+    monkeypatch.setattr(
+        cli,
+        "_publish_titles_once",
+        lambda *, extra_commands=None: published.append(tuple(extra_commands or ())) or {},
+    )
+
+    old = off(harness_commands="cursor-agent")
+    new = replace(old, tmux_pane_titles=True)
+    notes = sync.apply_changes(old, new, conf_path=conf)
+    assert any("tmux 选项已写进" in note for note in notes)
+    assert any(c[:3] == ["set-option", "-g", "pane-border-status"] for c in calls)
+    assert any(c[:3] == ["set-option", "-g", "pane-border-format"] for c in calls)
+    assert published == [("cursor-agent",)]
+
+    # 关掉时不触发 publish
+    published.clear()
+    sync.apply_changes(new, old, conf_path=conf)
+    assert published == []
+
+
 def test_key_change_without_install_only_hints(conf: Path) -> None:
     old = off()
     new = replace(old, keys_pick="s")

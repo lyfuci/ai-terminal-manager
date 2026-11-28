@@ -103,6 +103,35 @@ def test_parse_panes_skips_non_numeric_fields() -> None:
     assert panes == ()
 
 
+def test_parse_panes_reads_atm_title_and_keeps_backward_compat() -> None:
+    base = [
+        "%7",
+        "main",
+        "0",
+        "w",
+        "1",
+        "agy",
+        "/work/demo",
+        "1",
+        "0",
+        "1",
+        "120",
+        "30",
+        "my-host",
+        "@1",
+        "0",
+        "",
+        "4242",
+    ]
+    with_title = tmux.parse_panes(SEP.join([*base, "AG · 修标题"]))[0]
+    assert with_title.pid == 4242
+    assert with_title.atm_title == "AG · 修标题"
+
+    without_title = tmux.parse_panes(SEP.join(base))[0]
+    assert without_title.pid == 4242
+    assert without_title.atm_title == ""
+
+
 def test_parse_panes_empty() -> None:
     assert tmux.parse_panes("") == ()
     assert tmux.parse_panes("\n\n") == ()

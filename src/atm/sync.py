@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -26,8 +27,9 @@ _TMUX_FIELDS = (
     "tmux_extended_keys_format",
     "tmux_history_limit",
     "tmux_base_index",
+    "tmux_renumber_windows",
+    "tmux_pane_titles",
 )
-_TMUX_FIELDS += ("tmux_renumber_windows",)
 _KEY_FIELDS = (
     "keys_pick",
     "keys_sidebar",
@@ -92,6 +94,8 @@ def apply_changes_checked(
         tmux_result = _sync_tmux_options(new, conf_path)
         notes += tmux_result.notes
         format_confirmed = tmux_result.format_confirmed
+        if not old.tmux_pane_titles and new.tmux_pane_titles:
+            _publish_titles_once(new)
     if _changed(old, new, _KEY_FIELDS):
         notes += _sync_keys(old, new, conf_path)
     if _changed(old, new, _SLICE_FIELDS):
@@ -131,6 +135,16 @@ def _sync_tmux_options(cfg: config_mod.Config, conf_path: Path | None) -> SyncRe
         if config_mod.explicit_key_format(cfg.tmux_extended_keys_format)
         else None,
     )
+
+
+def _publish_titles_once(cfg: config_mod.Config) -> None:
+    """开启 `tmux.pane-titles` 时立刻同步一次活格子标题，不必等 watcher 下一轮。"""
+    from . import cli, tmux
+
+    if not tmux.has_server():
+        return
+    with contextlib.suppress(tmux.TmuxError, OSError):
+        cli._publish_titles_once(extra_commands=cfg.custom_harness_commands())
 
 
 def _sync_keys(old: config_mod.Config, new: config_mod.Config, conf_path: Path | None) -> list[str]:

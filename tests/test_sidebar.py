@@ -117,6 +117,25 @@ def test_pane_label_falls_back_when_title_is_machine_hostname() -> None:
     assert sidebar.pane_label(non_ai, hostname="my-host") == "bash  demo"
 
 
+def test_pane_label_prefers_atm_title_for_ai_panes() -> None:
+    from dataclasses import replace
+
+    ai_pane = replace(
+        pane("%1", command="agy", title="my-host"),
+        current_path="/work/demo",
+        atm_title="  AG · 实时标题  ",
+    )
+    assert sidebar.pane_label(ai_pane, hostname="my-host") == "AG · 实时标题"
+
+    # 非 AI 格子不使用 @atm_title
+    shell = replace(
+        pane("%2", command="bash", title="custom"),
+        current_path="/work/demo",
+        atm_title="AG · 旧残留",
+    )
+    assert sidebar.pane_label(shell, hostname="my-host") == "bash  demo"
+
+
 def test_custom_harness_commands_recognized_as_ai_panes() -> None:
     custom = pane("%5", command="cursor-agent", title="Working on auth")
     custom_host = pane("%6", command="cursor-agent", title="my-host")

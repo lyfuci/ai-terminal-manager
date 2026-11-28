@@ -116,6 +116,25 @@ def test_extended_keys_default_on_and_can_be_turned_off(cfg_path: Path, monkeypa
         config.set_value(cfg, "tmux.extended-keys", "maybe")
 
 
+def test_tmux_pane_titles_default_off_roundtrip_and_env(cfg_path: Path, monkeypatch) -> None:
+    assert config.Config().tmux_pane_titles is False
+    cfg = config.set_value(config.Config(), "tmux.pane-titles", "true")
+    config.save(cfg)
+    assert "pane_titles = true" in cfg_path.read_text(encoding="utf-8")
+    loaded, sources = config.load_with_sources()
+    assert loaded.tmux_pane_titles is True
+    assert sources["tmux.pane-titles"] == "file"
+
+    monkeypatch.setenv("ATM_TMUX_PANE_TITLES", "off")
+    loaded, sources = config.load_with_sources()
+    assert loaded.tmux_pane_titles is False
+    assert sources["tmux.pane-titles"] == "env ATM_TMUX_PANE_TITLES"
+
+    assert config.unset_value(cfg, "tmux.pane-titles").tmux_pane_titles is False
+    with pytest.raises(config.ConfigError):
+        config.set_value(cfg, "tmux.pane-titles", "maybe")
+
+
 def test_unknown_tmux_key_is_error(cfg_path: Path) -> None:
     cfg_path.parent.mkdir(parents=True)
     cfg_path.write_text("[tmux]\nmose = true\n", encoding="utf-8")

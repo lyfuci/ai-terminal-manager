@@ -584,7 +584,9 @@ class _Sidebar(_Screen):
 
 
 def _pane_haystack(pane: Pane) -> str:
-    return " ".join((pane.title, pane.current_command, pane.current_path, pane.window_name))
+    return " ".join(
+        (pane.atm_title, pane.title, pane.current_command, pane.current_path, pane.window_name)
+    )
 
 
 _pane_label = sidebar.pane_label

@@ -26,6 +26,18 @@ from .i18n import _
 # 命令名在 `uv run atm` 和 `python -m atm` 两种起法下不一样。
 # 实测（tmux 3.6）`#{@atm_sidebar}` 在 list-panes 的格式串里能直接读到。
 SIDEBAR_OPTION = "@atm_sidebar"
+# 后台同步的 AI 格子实时标题（tmux pane 级用户选项）；为空时边框回退到 pane_title。
+TITLE_OPTION = "@atm_title"
+
+
+def pane_border_format(*, health_option: str = "@atm_health") -> str:
+    """pane 顶边格式：左侧编号 + 标题（优先 @atm_title，回退 pane_title），右侧健康状态。"""
+    return (
+        "#{?pane_active,#[reverse],}#{pane_index}#[default] "
+        f"#{{?#{{{TITLE_OPTION}}},#{{=/40/…:{TITLE_OPTION}}},#{{=/40/…:pane_title}}}}"
+        f"#[align=right]#{{{health_option}}} "
+    )
+
 
 # 用 \x1f (unit separator) 当分隔符：pane 标题和路径里可能有 | 或 tab，但不会有控制字符。
 log = logging.getLogger(__name__)
@@ -54,9 +66,11 @@ _PANE_FORMAT = _SEP.join(
         f"#{{{SIDEBAR_OPTION}}}",
         # ↓ 2026-09-18 格子健康要从 pane 的进程找到它的 cgroup。
         "#{pane_pid}",
+        # ↓ 2026-11-28 AI 格子实时标题（@atm_title）。
+        f"#{{{TITLE_OPTION}}}",
     ]
 )
-_PANE_FIELDS = 17
+_PANE_FIELDS = 18
 
 # 往这些命令里投 send-keys 是安全的（它们在等一行输入）。
 # 别的（vim / claude / codex 本身 / less）说明那个 pane 正忙，投进去会被当成对话内容。
@@ -125,6 +139,8 @@ class Pane:
     is_sidebar: bool = False
     # pane 里第一个进程（通常是 shell）的 pid；0 = 不知道。格子健康靠它找 cgroup。
     pid: int = 0
+    # atm 后台同步的 AI 会话标题（见 TITLE_OPTION）；空串 = 未接管，回退到 pane_title。
+    atm_title: str = ""
 
     @property
     def label(self) -> str:
@@ -359,6 +375,7 @@ def parse_panes(stdout: str) -> tuple[Pane, ...]:
                     last=fields[14] == "1",
                     is_sidebar=fields[15] == "1",
                     pid=int(fields[16]) if fields[16].isdigit() else 0,
+                    atm_title=fields[17],
                 )
             )
         except ValueError:

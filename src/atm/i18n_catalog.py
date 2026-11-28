@@ -570,6 +570,7 @@ EN: dict[str, str] = {
     "逗号分隔的命令名（如 cursor-agent,copilot）；空串 = 无": "comma-separated command names (e.g. cursor-agent,copilot); empty = none",
     "\n== 自定义 harness（harness.commands）==": "\n== Custom harnesses (harness.commands) ==",
     "不在 PATH 里 —— atm <命令> 启动会失败": "not on PATH — launching via atm <cmd> will fail",
+    "每格顶边显示 AI 会话标题（开启 pane-border-status，并同步 agy 等不设标题 CLI 的会话名）": "show AI session titles on each pane's top border (enables pane-border-status and syncs live titles for CLIs like agy)",
 }
 
 JA: dict[str, str] = {
@@ -1134,6 +1135,7 @@ JA: dict[str, str] = {
     "逗号分隔的命令名（如 cursor-agent,copilot）；空串 = 无": "カンマ区切りのコマンド名（例：cursor-agent,copilot）；空文字 = なし",
     "\n== 自定义 harness（harness.commands）==": "\n== カスタム harness（harness.commands）==",
     "不在 PATH 里 —— atm <命令> 启动会失败": "PATH にありません —— atm <コマンド> の起動は失敗します",
+    "每格顶边显示 AI 会话标题（开启 pane-border-status，并同步 agy 等不设标题 CLI 的会话名）": "各ペインの上枠に AI セッションのタイトルを表示（pane-border-status を有効化し、agy 等のタイトルをリアルタイム同期）",
 }
 
 CATALOG: dict[str, dict[str, str]] = {"en": EN, "ja": JA}

@@ -191,3 +191,41 @@ def test_empty_conf_gets_just_the_block(tmp_path: Path, live) -> None:
     assert conf.read_text(encoding="utf-8") == (
         f"{tmuxopts.MARKER_BEGIN}\nset -g mouse on\n{tmuxopts.MARKER_END}\n"
     )
+
+
+def test_pane_titles_quotes_format_and_detects_conflicts(conf: Path, live) -> None:
+    conf.write_text("set -g pane-border-status bottom\n", encoding="utf-8")
+    plan = tmuxopts.build_plan(off(tmux_pane_titles=True), conf_path=conf)
+    assert plan.enabled == ("pane-titles",)
+    fmt = tmux.pane_border_format()
+    assert plan.block.splitlines()[1:-1] == [
+        "set -g pane-border-status top",
+        f"set -g pane-border-format '{fmt}'",
+    ]
+    assert len(plan.conflicts) == 1 and plan.conflicts[0].option == "pane-border-status"
+
+    result = tmuxopts.apply(plan)
+    assert result.written and result.applied_live
+    assert live == [
+        ["set-option", "-g", "pane-border-status", "top"],
+        ["set-option", "-g", "pane-border-format", fmt],
+    ]
+    assert tmuxopts.build_plan(off(tmux_pane_titles=True), conf_path=conf).is_noop
+
+    live.clear()
+    disabled = tmuxopts.build_plan(off(), conf_path=conf)
+    assert disabled.to_turn_off == ("pane-titles",)
+    res_off = tmuxopts.apply(disabled)
+    assert conf.read_text(encoding="utf-8") == "set -g pane-border-status bottom\n"
+    assert live == []
+    assert [c.option for c in res_off.released] == ["pane-border-status"]
+
+
+def test_conf_line_quotes_special_values_cleanly() -> None:
+    assert tmuxopts._conf_line(["set-option", "-g", "mouse", "on"]) == "set -g mouse on"
+    argv = ["set-option", "-g", "pane-border-format", "#{pane_index} #{pane_title}"]
+    assert tmuxopts._conf_line(argv) == "set -g pane-border-format '#{pane_index} #{pane_title}'"
+    assert (
+        tmuxopts._conf_line(["set-option", "-g", "status-right", "a'b $HOME"])
+        == 'set -g status-right "a\'b \\$HOME"'
+    )

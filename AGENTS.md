@@ -11,6 +11,7 @@ src/atm/            product code (src layout, zero runtime deps, Python >= 3.11)
   sources/          one adapter per CLI: discover() -> Iterator[FileRef], parse(ref) -> SessionEntry | None
                     opencode and agy use SQLite: they synthesise `<db>#<session_id>` FileRefs, connections are mode=ro
   index.py          aggregation + cache; MUST NOT import tmux.py (keeps the door open for other backends)
+  titles.py         live AI pane title resolver (/proc + session metadata); MUST NOT import tmux.py
   dispatch.py       resume command construction + cgroup memory gate (auto-sized) + dispatch into a pane;
                     also reads back cgroup pressure so `atm doctor` can say a session is being throttled
   restore.py        resurrect save file -> restore plan; the boot-restore gate (never overwrites a busy pane)
