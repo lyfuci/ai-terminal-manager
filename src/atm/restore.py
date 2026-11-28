@@ -458,9 +458,11 @@ def current_session() -> str | None:
 
 
 def state_dir() -> Path:
-    from .health import state_dir as _state_dir
-
-    return _state_dir()
+    # 刻意不从 `health` 导入：0.17.0 会提前载入无 state_dir 的旧 `atm.health`，
+    # 升级后再延迟导入新版 `restore.py` 时反向导入 `health.state_dir` 会触发 ImportError。
+    base = os.environ.get("XDG_STATE_HOME")
+    root = Path(base).expanduser() if base else Path.home() / ".local" / "state"
+    return root / "atm"
 
 
 def state_path() -> Path:
