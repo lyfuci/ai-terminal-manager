@@ -107,7 +107,8 @@ atm install     # ~/.tmux.conf にキーバインドを書き + resurrect/contin
 `atm claude` / `atm codex` / `atm pi` / `atm gemini` / `atm opencode` / `atm agy` で起動すれば、セッションは cgroup のメモリゲート内で動く（他の AI CLI も `atm config harness.commands cursor-agent,copilot` で追加でき、`atm <コマンド>` とサイドバー認識に対応する）。ゲートは既定で有効、
 値はマシンに応じて算出（`memory.high` / `memory.max` は既定 `auto`：Max = 物理メモリの 35%・下限 4G、High = Max の 80%）——
 通常作業のセッションはスロットリングされず、暴走したものだけが抑えられる。素の `claude` は制限なしのまま——プレフィックスが選択。
-**実際にスロットリングされている**セッションは `atm doctor` が報告し、サイドバーは詰まったペイン（回収 / IO / CPU / D 状態）に `⚠` を付ける。詳細は [docs/usage-ja.md](docs/usage-ja.md)。
+**実際にスロットリングされている**セッションは `atm doctor` が報告し、サイドバーは詰まったペイン（回収 / IO / CPU / D 状態）に `⚠` を付ける。
+`atm config tmux.pane-titles true` を有効にすると各ペインの上枠にリアルタイムの AI セッションタイトルを表示する（`agy` の `/rename` / `/resume` タイトルを同期しつつ、Claude / Pi のネイティブタイトルはそのまま維持）。詳細は [docs/usage-ja.md](docs/usage-ja.md)。
 
 tmux が入っていなければ `atm install` がパッケージマネージャに応じたインストールコマンドを表示する。sudo は代わりに実行しない。
 アンインストール：`atm uninstall && uv tool uninstall ai-terminal-manager`——この二つのブロックだけを消し、あなた自身の設定は一文字も触らず、clone したプラグインも残す。

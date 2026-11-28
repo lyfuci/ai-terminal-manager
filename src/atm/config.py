@@ -114,6 +114,7 @@ class Config:
     tmux_history_limit: int = 0  # 0 = 不写；常用 50000（tmux 默认 2000）
     tmux_base_index: int = 0  # 0 = 不写；1 = window / pane 都从 1 开始编号
     tmux_renumber_windows: bool = False
+    tmux_pane_titles: bool = False
     # 开机恢复：resurrect 把布局搭回来之后，让 atm 自动把会话也填回空格子。
     # **默认关**，而且开了也不是无条件跑 —— restore.py 的闸门会先确认闸门齐备、
     # 上一次开机恢复跑完了、可用内存够。「开机全量拉起」正是 2026-08-12 冻死机器的那条路。
@@ -169,6 +170,7 @@ KEYS: dict[str, str] = {
     "tmux.history-limit": "tmux_history_limit",
     "tmux.base-index": "tmux_base_index",
     "tmux.renumber-windows": "tmux_renumber_windows",
+    "tmux.pane-titles": "tmux_pane_titles",
     "restore.on-boot": "restore_on_boot",
     "restore.min-available": "restore_min_available",
     "harness.commands": "harness_commands",
@@ -198,6 +200,9 @@ _HELP: dict[str, str] = {
     "tmux.history-limit": "每格滚动缓冲行数；0 = 不写（tmux 默认 2000），常用 50000",
     "tmux.base-index": "window / pane 编号起点；0 = 不写（tmux 从 0 数），1 = 从 1 开始",
     "tmux.renumber-windows": "关掉一个 window 后剩下的自动重新编号，不留空洞",
+    "tmux.pane-titles": (
+        "每格顶边显示 AI 会话标题（开启 pane-border-status，并同步 agy 等不设标题 CLI 的会话名）"
+    ),
     "restore.on-boot": "开机恢复完布局后自动把会话填回空格子（闸门不齐 / 内存不够会自己让路）",
     "restore.min-available": "开机恢复的可用内存下限；MemAvailable 低于它就停手（如 4G）",
     "harness.commands": (

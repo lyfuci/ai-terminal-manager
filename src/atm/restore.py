@@ -42,13 +42,16 @@ from datetime import datetime
 from pathlib import Path, PurePosixPath
 
 from . import config as config_mod
-from . import tmux
+from . import titles, tmux
 from .dispatch import RESUME_PROGRAMS, DispatchError, DispatchTarget, MemoryLimit, dispatch
 from .i18n import _
 from .model import SessionEntry, Source
 from .sources import claude as claude_source
 from .sources import pi as pi_source
 from .tmux import Pane
+
+_SHORT_FLAGS = titles.SHORT_RESUME_FLAGS
+_EXTRA_FLAGS = titles.EXTRA_RESUME_FLAGS
 
 _BOOT_ID = Path("/proc/sys/kernel/random/boot_id")
 _MEMINFO = Path("/proc/meminfo")
@@ -58,20 +61,6 @@ _MIN_FIELDS = 11
 _SESSION_FIELD, _WINDOW_FIELD, _PANE_FIELD = 1, 2, 5
 _COMMAND_FIELD = 10
 _ACTIVE_VALUES = ("0", "1")
-
-# 恢复参数的短写法与别名写法。RESUME_PROGRAMS 记的是 atm 投递用的主长写法，存档里是用户手敲原样。
-# 实测 `claude --help`：`-r, --resume [value]`；`gemini --help`：`-r, --resume`；
-# `opencode --help`：`-s, --session`；`agy --help`：`-r, --resume, --conversation <id>`
-# （`-c` / `--continue` 只恢复最近一条，不吃 ID）。codex 是子命令 `resume`，无短写法；pi 不猜。
-_SHORT_FLAGS: dict[Source, str] = {
-    Source.CLAUDE: "-r",
-    Source.GEMINI: "-r",
-    Source.OPENCODE: "-s",
-    Source.AGY: "-r",
-}
-_EXTRA_FLAGS: dict[Source, tuple[str, ...]] = {
-    Source.AGY: ("--resume",),
-}
 
 
 @dataclass(frozen=True, slots=True)
@@ -176,36 +165,10 @@ def _session_of(command: str) -> tuple[Source, str, str] | None:
     手敲的也认：短写法 `claude -r my project` → (Source.CLAUDE, "my", "my project")，
     以及 `--resume=<值>`。遇到 `--` 就停：之后是传给程序的位置参数，不是恢复参数。
 
-    恢复参数各家不一样（`--resume` / `resume` / `--session`），统一从 RESUME_PROGRAMS 反查，
-    这样加了新来源这里不用改；短写法见 `_SHORT_FLAGS`。
+    恢复参数各家不一样（`--resume` / `resume` / `--session`），统一走 `titles.parse_resume_argv`，
+    这样加了新来源只需改一处。
     """
-    words = command.split()
-    if len(words) < 2:
-        return None
-    program = PurePosixPath(words[0]).name
-    for source, argv in RESUME_PROGRAMS.items():
-        if argv[0] != program:
-            continue
-        long_flag = argv[1]
-        flags = {long_flag, *_EXTRA_FLAGS.get(source, ())}
-        short_flag = _SHORT_FLAGS.get(source)
-        if short_flag:
-            flags.add(short_flag)
-        long_flags = tuple(flag for flag in flags if flag.startswith("--"))
-        for index, word in enumerate(words[1:], start=1):
-            if word == "--":
-                break
-            rest = words[index + 1 :]
-            matched_eq = next((flag for flag in long_flags if word.startswith(f"{flag}=")), None)
-            if matched_eq is not None:
-                value = word[len(matched_eq) + 1 :]
-                if value:
-                    return source, value, " ".join([value, *rest])
-                continue
-            # `claude -r --verbose` / `agy -r --verbose`：没带值，后面是别的参数，不是会话
-            if word in flags and rest and not rest[0].startswith("-"):
-                return source, rest[0], " ".join(rest)
-    return None
+    return titles.parse_resume_argv(command.split())
 
 
 def count_ai_panes(text: str) -> int:

@@ -34,7 +34,7 @@ import os
 import re
 import sqlite3
 import urllib.parse
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -147,6 +147,15 @@ def discover(
         )
 
 
+def session_title(root: Path, session_id: str, session: Mapping[str, object]) -> str:
+    """从摘要行 + 转录回退解析单条会话标题；拿不到返回空串。"""
+    return (
+        _usable_summary_text(session.get("title"), check_junk=False)
+        or _usable_summary_text(session.get("preview"), check_junk=True)
+        or _first_transcript_title(root, session_id)
+    )
+
+
 def parse(ref: FileRef, sessions: dict[str, dict] | None = None) -> SessionEntry | None:
     db_path, _, session_id = ref.path.rpartition("#")
     if not db_path or not _valid_id(session_id):
@@ -161,12 +170,7 @@ def parse(ref: FileRef, sessions: dict[str, dict] | None = None) -> SessionEntry
     if not cwd:
         return None  # 没有工作目录无法 cd 回原项目恢复
 
-    title = (
-        _usable_summary_text(session.get("title"), check_junk=False)
-        or _usable_summary_text(session.get("preview"), check_junk=True)
-        or _first_transcript_title(root, session_id)
-        or UNTITLED
-    )
+    title = session_title(root, session_id, session) or UNTITLED
 
     sec, nsec = divmod(ref.mtime_ns, 1_000_000_000)
     updated_at = datetime.fromtimestamp(sec, tz=UTC).replace(microsecond=nsec // 1000)

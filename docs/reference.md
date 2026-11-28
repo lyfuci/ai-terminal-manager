@@ -129,9 +129,7 @@ bind-key A display-popup -E -w 80% -h 70% 'atm pick --here'
 - 侧栏里：打字模糊搜索（同时过滤运行中和历史），`⏎` 换进主格，**`^T` 选格**（列出当前窗口的格子，
   编号 = `prefix + q` 屏幕上标的数字，按数字或回车指定换进哪格；历史会话同样适用），
   `^X` 把选中的格子收进 `bg`，`Tab` 切来源，`^R` 重建索引，`^C` 退出。
-- 列表每秒刷一次 `list-panes`，标题直接用 pane 标题 —— Claude Code 自己会把它设成 `✳ <任务名>`，
-  所以**不需要反查会话 id**。不发 OSC 标题的 CLI（如 `agy` 或部分自定义 harness）在 tmux 里会留着宿主机名占位，
-  侧栏会自动把它回退成 `<命令>  <目录名>`；从 atm 恢复 `agy` 会话时也会顺手设好初始标题 `AG · <标题>`。
+- 列表每秒刷一次 `list-panes`，AI 格子优先显示后台同步的 `@atm_title`，其次用 pane 原生标题（Claude Code 自己会设为 `✳ <任务名>`）。不发 OSC 标题的 CLI（如 `agy` 或部分自定义 harness）若仍留着宿主机名占位，侧栏和边框会自动回退成 `<命令>  <目录名>`；`atm health --watch` 还会持续同步 `agy` 的实时会话名（含裸启动、`/rename` 与 `/resume`）及命令行按 ID 恢复的会话标题。
 
 不进 TUI 的等价命令（脚本 / 键位里用）：
 
@@ -193,11 +191,11 @@ PSI 不算。能看出来的是 `memory.events.local` 的 high：464 次/秒。
 - 静默运行：`run-shell -b` 的进程一输出，tmux 就会把输出弹到当前格子上。
 - `atm update` 换掉代码后，盯梢进程发现 `health.py` 的 mtime 变了就 `execv` 成新版本（锁 fd 默认不继承，
   exec 后自动释放、新进程重新拿）。
-- 盯梢进程每轮把各格的状态写进 pane 选项 `@atm_health`（带 tmux 样式，只写变了的）。
+- 盯梢进程每轮把各格的状态写进 pane 选项 `@atm_health`（带 tmux 样式，只写变了的），同时通过 `titles.py`（纯 `/proc` + 会话数据，不依赖 tmux）解析各 AI 格子的实时标题写入 `@atm_title`：对 `agy` 扫 `/proc/<pid>/fd/*` 定位打开的 `presence/<conversation_id>.lock` 并权威同步 `pane_title`（可覆盖前一个 CLI 残留的旧标题，跟踪 `/rename` / `/resume`）；对命令行带恢复 ID 的其他内置 CLI 仅在 pane 仍为空/宿主机占位/自管标题时补标题，绝不覆盖 Claude / Pi 的原生标题；切回普通 shell 时清空 `@atm_title`。
 
-**格子状态栏（0.12.0，`prefix + m`）**：`atm health --toggle-border` 把全局 `pane-border-status` 设成 `top`、
-`pane-border-format` 换成「编号 + 标题 …… 右侧 `#{@atm_health}`」，原值先存进 `@atm_border_prev_status` /
-`@atm_border_prev_format`，再按一次原样还回去（实测：用户自己的 `pane-border-format` 关掉后一字不差）。
+**格子状态栏（0.12.0，`prefix + m`）与常驻标题栏（`tmux.pane-titles`）**：两者共用同一份 `pane-border-format`：
+`#{?pane_active,#[reverse],}#{pane_index}#[default] #{?#{@atm_title},#{=/40/…:@atm_title},#{=/40/…:pane_title}}#[align=right]#{@atm_health} `。
+`atm config tmux.pane-titles true` 会把 `pane-border-status top` 与带引号的 `pane-border-format` 写进 `~/.tmux.conf` 的 `tmux.*` 块、对运行中的 server 立即生效，并立刻做一次标题发布不等 watcher 下一轮；`atm health --toggle-border`（`prefix + m`）保持原值保存/还原行为（原值先存进 `@atm_border_prev_status` / `@atm_border_prev_format`，再按一次原样还回去）。
 选项值里的 `#[fg=red,bold]` 在边框格式里照样生效（隔离 socket 实测，终端输出里是 `ESC[31mESC[1m⚠回收`）。
 没读到 cgroup 的格子不显示任何东西——不知道就不说健康。tmux 做不了半透明，所以不做浮层：浮层（popup）
 打开时会抢走输入，而边框行不挡任何东西、跟着格子走。默认键 `m` 顶掉的是 tmux 自带的 `select-pane -m`
@@ -484,7 +482,7 @@ atm config --reset                # 全部默认
 |---|---|---|
 | `[memory]` | `slice-high` / `slice-max`（默认 `auto` = 物理内存 50% / 65%，或写死 `24G`） | atm 写的 `atm-ai.slice` 按新数重写 + `daemon-reload`；你自己写的单元不动 |
 | `[keys]` | `conf-path`（空串 = ~/.tmux.conf）/ `pick`（默认 a）/ `sidebar`（默认 b）/ `popup-width`（80%）/ `popup-height`（70%） | 键位块已装的话重写 + 对运行中的 server 重绑，成功后才解绑旧键；没装就提示先 `atm install` |
-| `[tmux]` | `mouse` / `focus-events` / `history-limit`（0 = 不写）/ `base-index`（0 或 1）/ `renumber-windows` / `extended-keys`（默认开，需终端支持）/ `extended-keys-format`（默认 `auto`：3.5+ 且探测成功用 `csi-u`，否则不写；空串不接管；显式 `xterm` / `csi-u` 须运行中的 server 版本 3.5+ 且能力探测成功） | 写进 `~/.tmux.conf` **最前面**的独立 marker 块（你后面写的任何一行都能盖掉它）+ 开启的选项对运行中的 server `set -g`；关闭只撤文件设置，运行中的值不动，变更对新 server 生效。全关时整块删掉 |
+| `[tmux]` | `mouse` / `focus-events` / `history-limit`（0 = 不写）/ `base-index`（0 或 1）/ `renumber-windows` / `pane-titles`（默认关：设 `pane-border-status top` 与优先 `@atm_title` 回退 `pane_title` 的 `pane-border-format`，并在开启时立即同步一次活格子标题）/ `extended-keys`（默认开，需终端支持）/ `extended-keys-format`（默认 `auto`：3.5+ 且探测成功用 `csi-u`，否则不写；空串不接管；显式 `xterm` / `csi-u` 须运行中的 server 版本 3.5+ 且能力探测成功） | 写进 `~/.tmux.conf` **最前面**的独立 marker 块（你后面写的任何一行都能盖掉它）+ 开启的选项对运行中的 server `set -g`；关闭只撤文件设置，运行中的值不动，变更对新 server 生效。全关时整块删掉 |
 | `[harness]` | `commands`（默认空串，逗号分隔的可执行文件名，如 `cursor-agent,copilot`；环境变量 `ATM_HARNESS_COMMANDS`） | 允许 `atm <命令> [参数...]` 进同一套 cgroup 内存闸门、在侧栏与 `atm health` 中识别为 AI 进程、并在 `atm doctor` 与 shell 补全里体现；保存前严格校验 ASCII 命令名、去重保序，并拒绝 `atm` 内置子命令名 |
 
 `[tmux]` 除组合键外默认全部「不写」：开了才写 `set -g mouse on`，关了也不写 `off`。组合键 2026-10-18 起默认开（Pi / Claude Code 的 Shift+Enter 需要），所以 `atm install` 会写一个只有 `set -g extended-keys on`（3.5+ 再加 `csi-u` 格式）的块。
@@ -788,6 +786,7 @@ src/atm/
 │   └── agy.py      # ~/.gemini/antigravity-cli/conversation_summaries.db 适配器
 ├── cache.py        # (mtime_ns, size) 指纹缓存，原子写
 ├── index.py        # 统一索引 —— 不 import tmux，可整块搬走
+├── titles.py       # AI 格子实时标题解析（/proc + 会话元数据）—— 不 import tmux
 ├── fuzzy.py        # 子序列模糊匹配 + 打分
 ├── tui.py          # curses 选择器（本机没装 fzf，不能把它当硬依赖）
 ├── tmux.py         # 只用公开 CLI，绝不碰内部 unix socket

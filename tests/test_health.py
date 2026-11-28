@@ -709,6 +709,7 @@ def test_toggle_border_saves_and_restores(monkeypatch, _no_real_pane_health):
     assert cli.main(["health", "--toggle-border"]) == cli.EXIT_OK
     assert options["pane-border-status"] == "top"
     assert health.BORDER_OPTION in options["pane-border-format"]
+    assert tmux.TITLE_OPTION in options["pane-border-format"]
     assert options["@atm_border"] == "1"
 
     assert cli.main(["health", "--toggle-border"]) == cli.EXIT_OK

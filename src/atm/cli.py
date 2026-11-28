@@ -1085,7 +1085,8 @@ def _health_panes() -> tuple[Pane, ...]:
 
 
 def _health_label(pane: Pane) -> str:
-    what = pane.title if pane.title and pane.title != pane.current_command else ""
+    title = pane.atm_title.strip() or pane.title
+    what = title if title and title != pane.current_command else ""
     return f"{pane.label} {pane.current_command} {what}".rstrip()
 
 
@@ -1165,6 +1166,7 @@ def _health_watch() -> int:
     recorder: int | None = None
     failures = 0
     shown: dict[str, str] = {}  # 已经写进各格 @atm_health 的内容；没变就不再调 tmux
+    shown_titles: dict[str, str] = {}  # 已经写进各格 @atm_title 的内容；没变就不再调 tmux
     while True:
         if _mtime(code) != stamp:
             # 升级做到一半（解释器暂时不在）就下一轮再试，别让盯梢进程崩掉
@@ -1191,6 +1193,7 @@ def _health_watch() -> int:
             for text in health.alerts(changes):
                 tmux.display_message_all(text)
         shown = _publish_border(panes, result, shown)
+        shown_titles = _publish_titles(panes, shown_titles, extra_commands=extra_commands)
         time.sleep(_WATCH_SECONDS)
 
 
@@ -1211,6 +1214,96 @@ def _publish_border(panes, result, shown: dict[str, str]) -> dict[str, str]:
     return current
 
 
+def _publish_titles(
+    panes: Sequence[Pane],
+    shown_titles: dict[str, str],
+    *,
+    extra_commands: Collection[str] = (),
+) -> dict[str, str]:
+    """把各 AI 格子的实时标题同步进 `@atm_title`，权威来源变化时一并更新 `pane_title`。
+
+    惰性加载数据源、只对内容发生变化的格子调 tmux；非 AI 格子或恢复使用原生标题时清空残留。
+    """
+    from . import titles
+    from .sources import agy
+
+    agy_sessions: dict[str, dict] | None = None
+    index_entries: tuple[SessionEntry, ...] | None = None
+    current: dict[str, str] = {}
+
+    def load_index() -> tuple[SessionEntry, ...]:
+        nonlocal index_entries
+        if index_entries is None:
+            try:
+                index_entries = index_mod.build().entries
+            except Exception:
+                index_entries = ()
+        return index_entries
+
+    for pane in panes:
+        resolved: titles.ResolvedTitle | None = None
+        if titles.is_ai_command(pane.current_command, extra_commands=extra_commands):
+            pids = titles.descendant_pids(pane.pid) if pane.pid > 0 else ()
+            if pane.current_command == "agy":
+                if agy_sessions is None:
+                    agy_sessions = agy.load_sessions()
+                resolved = titles.resolve_pane_title(
+                    pane,
+                    agy_sessions=agy_sessions,
+                    index_entries=index_entries or (),
+                    extra_commands=extra_commands,
+                    pids=pids,
+                )
+                if (
+                    (resolved is None or not resolved.authoritative)
+                    and pids
+                    and titles.cmdline_session_ref(pids) is not None
+                ):
+                    resolved = titles.resolve_pane_title(
+                        pane,
+                        agy_sessions=agy_sessions,
+                        index_entries=load_index(),
+                        extra_commands=extra_commands,
+                        pids=pids,
+                    )
+            else:
+                managed = bool(pane.atm_title) and pane.title == pane.atm_title
+                needs_lookup = (
+                    bool(pids)
+                    and (titles.is_placeholder_title(pane.title) or managed)
+                    and titles.cmdline_session_ref(pids) is not None
+                )
+                resolved = titles.resolve_pane_title(
+                    pane,
+                    agy_sessions={},
+                    index_entries=load_index() if needs_lookup else (),
+                    extra_commands=extra_commands,
+                    pids=pids,
+                )
+
+        text = resolved.text if resolved is not None else ""
+        previous = shown_titles.get(pane.id, pane.atm_title)
+        unchanged = previous == text
+        if unchanged or tmux.set_pane_user_option(pane.id, tmux.TITLE_OPTION, text):
+            current[pane.id] = text
+        elif pane.id in shown_titles:
+            current[pane.id] = shown_titles[pane.id]
+        if resolved is not None and resolved.authoritative and pane.title != resolved.text:
+            with contextlib.suppress(tmux.TmuxError):
+                tmux.set_pane_title(pane.id, resolved.text)
+
+    return current
+
+
+def _publish_titles_once(*, extra_commands: Collection[str] | None = None) -> dict[str, str]:
+    """对运行中的 tmux server 做一次性 AI 格子标题同步。"""
+    from . import sidebar
+
+    extras = _harness_commands() if extra_commands is None else tuple(extra_commands)
+    panes = sidebar.running_panes(tmux.list_panes(), extra_commands=extras)
+    return _publish_titles(panes, {}, extra_commands=extras)
+
+
 # 格子状态栏：开的时候改这两个全局选项，原值存在下面两个 @ 选项里，关的时候原样还回去。
 _BORDER_ON = "@atm_border"
 _BORDER_SAVED = (
@@ -1220,13 +1313,10 @@ _BORDER_SAVED = (
 
 
 def _border_format() -> str:
-    """左边和 tmux 默认一样（编号 + 标题，当前格反色），右边是盯梢进程写的状态。"""
+    """左边编号 + 标题（优先 @atm_title，回退 pane_title，当前格反色），右边健康状态。"""
     from . import health
 
-    return (
-        "#{?pane_active,#[reverse],}#{pane_index}#[default] #{=/40/…:pane_title}"
-        f"#[align=right]#{{{health.BORDER_OPTION}}} "
-    )
+    return tmux.pane_border_format(health_option=health.BORDER_OPTION)
 
 
 def _toggle_border() -> int:

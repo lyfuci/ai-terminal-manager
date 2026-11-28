@@ -1,7 +1,7 @@
 """`atm config` 的 `tmux.*` 怎么落到 tmux 上。
 
 覆盖：mouse / focus-events / extended-keys / extended-keys-format / history-limit /
-base-index / renumber-windows。
+base-index / renumber-windows / pane-titles。
 
 这几行是大多数人手写在 ~/.tmux.conf 顶上的「常用配置」。收进 `atm config` 之后，编辑器里切一下、
 保存，就同时写进文件 + 对活着的 server 生效，不用记 tmux 的选项名。
@@ -92,18 +92,39 @@ SPECS: dict[str, OptionSpec] = {
         active=bool,
         on=lambda v: [["set-option", "-g", "renumber-windows", "on"]],
     ),
+    "pane-titles": OptionSpec(
+        field="tmux_pane_titles",
+        tmux_names=("pane-border-status", "pane-border-format"),
+        active=bool,
+        on=lambda v: [
+            ["set-option", "-g", "pane-border-status", "top"],
+            ["set-option", "-g", "pane-border-format", tmux.pane_border_format()],
+        ],
+    ),
 }
 
 
-# tmux 选项名 → atm 配置键。base-index 一个键管两个 tmux 选项，所以是多对一。
+# tmux 选项名 → atm 配置键。base-index / pane-titles 一个键管两个 tmux 选项，所以是多对一。
 OPTION_TO_KEY: dict[str, str] = {
     name: f"tmux.{key}" for key, spec in SPECS.items() for name in spec.tmux_names
 }
 
+_NEEDS_QUOTE = frozenset(" \t\r\n#'\";{}\\$")
+
+
+def _quote_tmux(arg: str) -> str:
+    """值为普通词时原样输出；含空白或 tmux 特殊字符时加引号，避免 `#{...}` 被提前展开或拆分。"""
+    if arg and not any(ch in _NEEDS_QUOTE for ch in arg):
+        return arg
+    if "'" not in arg:
+        return f"'{arg}'"
+    escaped = arg.replace("\\", "\\\\").replace('"', '\\"').replace("$", "\\$")
+    return f'"{escaped}"'
+
 
 def _conf_line(argv: list[str]) -> str:
     """argv → 配置文件里的一行：`set-option -g mouse on` 写成 `set -g mouse on`。"""
-    return " ".join(["set", *argv[1:]])
+    return " ".join(["set", *(_quote_tmux(arg) for arg in argv[1:])])
 
 
 @dataclass(frozen=True, slots=True)
