@@ -519,6 +519,8 @@ def watch_env(state, monkeypatch):
 
     monkeypatch.setattr(cli.tmux, "list_panes", list_panes)
     monkeypatch.setattr(cli.tmux, "display_message_all", env["shown"].append)
+    monkeypatch.setattr(cli.tmux, "set_pane_user_option", lambda pane_id, option, value: True)
+    monkeypatch.setattr(cli.tmux, "set_pane_title", lambda pane_id, title: None)
     monkeypatch.setattr(health, "sample", sample)
     monkeypatch.setattr("time.sleep", sleep)
     return env
