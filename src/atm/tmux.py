@@ -13,13 +13,13 @@ from __future__ import annotations
 import contextlib
 import logging
 import os
-import re
 import shutil
 import subprocess
 from dataclasses import dataclass
 from enum import StrEnum
 
 from .i18n import _
+from .tmux_compat import TmuxVersion, parse_tmux_version
 
 # 侧栏 pane 给自己打的标记（tmux 的 pane 级用户选项）。
 # 用选项而不是靠 pane_title / 命令名识别：标题会被里面跑的程序改掉，
@@ -281,23 +281,38 @@ class KeyOptionsStatus:
         }
 
 
-# ASCII、无前导零、有界的发布版本；非规范/开发版本保守地记为未知。
-_KEY_VERSION = re.compile(r"([1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})[a-z]?")
+def server_version() -> TmuxVersion | None:
+    """仅向运行中的 tmux server 查规范版本号；无 server 返回 None（不调用 tmux -V）。"""
+    if not has_server():
+        return None
+    try:
+        value = run(["display-message", "-p", "#{version}"])
+    except TmuxError:
+        return None
+    return parse_tmux_version(value)
+
+
+def live_pane_border_status() -> str | None:
+    """读取运行中 server 的全局 pane-border-status（白名单归一化，仅 off/top/bottom）。"""
+    if not has_server():
+        return None
+    val = show_global("pane-border-status")
+    if val is None:
+        return None
+    normalized = val.strip().lower()
+    return normalized if normalized in ("off", "top", "bottom") else None
 
 
 def key_options_status() -> KeyOptionsStatus:
     """用继承的 TMUX 目标、公有 CLI 读版本和能力；错误内容从不公开。"""
     if not has_server():
         return KeyOptionsStatus(cause=KeyOptionsCause.SERVER_UNAVAILABLE)
-    version = None
+    parsed_version: TmuxVersion | None = None
     extended = None
     format_value = None
-    match = None
     try:
-        value = run(["display-message", "-p", "#{version}"], timeout=5).strip()
-        match = _KEY_VERSION.fullmatch(value)
-        if match:
-            version = value
+        value = run(["display-message", "-p", "#{version}"], timeout=5)
+        parsed_version = parse_tmux_version(value)
     except TmuxError:
         pass
     try:
@@ -310,14 +325,17 @@ def key_options_status() -> KeyOptionsStatus:
         format_value = value if value in ("xterm", "csi-u") else None
     except TmuxError:
         pass
-    if match and tuple(map(int, match.groups())) < (3, 5):
+    version = parsed_version.text if parsed_version is not None else None
+    if parsed_version is not None and parsed_version < TmuxVersion(3, 5):
         support, cause = "unsupported", KeyOptionsCause.UNSUPPORTED_VERSION
-    elif match and format_value is not None:
+    elif parsed_version is not None and format_value is not None:
         support, cause = "supported", None
     else:
         support = "unknown"
         cause = (
-            KeyOptionsCause.VERSION_UNCONFIRMED if not match else KeyOptionsCause.FORMAT_UNCONFIRMED
+            KeyOptionsCause.VERSION_UNCONFIRMED
+            if parsed_version is None
+            else KeyOptionsCause.FORMAT_UNCONFIRMED
         )
     return KeyOptionsStatus(version, extended, format_value, support, cause)
 

@@ -196,7 +196,7 @@ PSI 不算。能看出来的是 `memory.events.local` 的 high：464 次/秒。
 **格子状态栏（0.12.0，`prefix + m`）与常驻标题栏（`tmux.pane-titles`）**：两者共用同一份 `pane-border-format`：
 `#{?pane_active,#[reverse],}#{pane_index}#[default]#{?#{@atm_title}, #{=/40/…:@atm_title},}#[align=right]#{@atm_health} `。
 未运行 AI 会话的普通格子 `@atm_title` 为空，顶边只显示编号而不展示宿主机名或残留窗格名；运行中的 AI 格子（`agy` 实时会话名、按 ID 恢复的 CLI、以及 Claude / Pi 的原生 OSC 标题）都会同步到 `@atm_title`。
-`atm config tmux.pane-titles true` 会把 `pane-border-status top` 与带引号的 `pane-border-format` 写进 `~/.tmux.conf` 的 `tmux.*` 块、对运行中的 server 立即生效，并立刻做一次标题发布不等 watcher 下一轮；`atm health --toggle-border`（`prefix + m`）保持原值保存/还原行为（原值先存进 `@atm_border_prev_status` / `@atm_border_prev_format`，再按一次原样还回去）。
+`atm config tmux.pane-titles top`（或 `bottom` / `off`，旧布尔 `true` 等同 `top`、`false` 等同 `off`）会把对应方向的 `pane-border-status` 与带引号的 `pane-border-format` 写进 `~/.tmux.conf` 的 `tmux.*` 块、对运行中的 server 立即生效，并立刻做一次标题发布不等 watcher 下一轮；`atm health --toggle-border`（`prefix + m`）保持原值保存/还原行为（原值先存进 `@atm_border_prev_status` / `@atm_border_prev_format`，再按一次原样还回去）。
 选项值里的 `#[fg=red,bold]` 在边框格式里照样生效（隔离 socket 实测，终端输出里是 `ESC[31mESC[1m⚠回收`）。
 没读到 cgroup 的格子不显示任何东西——不知道就不说健康。tmux 做不了半透明，所以不做浮层：浮层（popup）
 打开时会抢走输入，而边框行不挡任何东西、跟着格子走。默认键 `m` 顶掉的是 tmux 自带的 `select-pane -m`
@@ -483,7 +483,7 @@ atm config --reset                # 全部默认
 |---|---|---|
 | `[memory]` | `slice-high` / `slice-max`（默认 `auto` = 物理内存 50% / 65%，或写死 `24G`） | atm 写的 `atm-ai.slice` 按新数重写 + `daemon-reload`；你自己写的单元不动 |
 | `[keys]` | `conf-path`（空串 = ~/.tmux.conf）/ `pick`（默认 a）/ `sidebar`（默认 b）/ `popup-width`（80%）/ `popup-height`（70%） | 键位块已装的话重写 + 对运行中的 server 重绑，成功后才解绑旧键；没装就提示先 `atm install` |
-| `[tmux]` | `mouse` / `focus-events` / `history-limit`（0 = 不写）/ `base-index`（0 或 1）/ `renumber-windows` / `pane-titles`（默认关：设 `pane-border-status top` 与仅在 AI 格子 `@atm_title` 非空时显示标题的 `pane-border-format`，普通格子只留编号，并在开启时立即同步一次活格子标题）/ `extended-keys`（默认开，需终端支持）/ `extended-keys-format`（默认 `auto`：3.5+ 且探测成功用 `csi-u`，否则不写；空串不接管；显式 `xterm` / `csi-u` 须运行中的 server 版本 3.5+ 且能力探测成功） | 写进 `~/.tmux.conf` **最前面**的独立 marker 块（你后面写的任何一行都能盖掉它）+ 开启的选项对运行中的 server `set -g`；关闭只撤文件设置，运行中的值不动，变更对新 server 生效。全关时整块删掉 |
+| `[tmux]` | `mouse` / `focus-events` / `history-limit`（0 = 不写）/ `base-index`（0 或 1）/ `renumber-windows` / `pane-titles`（`off` / `top` / `bottom`，默认 `off`，兼容旧布尔 `true`/`false`：设对应方向的 `pane-border-status` 与仅在 AI 格子 `@atm_title` 非空时显示标题的 `pane-border-format`，普通格子只留编号，并在开启时立即同步一次活格子标题）/ `extended-keys`（默认开，需终端支持）/ `extended-keys-format`（默认 `auto`：3.5+ 且探测成功用 `csi-u`，否则不写；空串不接管；显式 `xterm` / `csi-u` 须运行中的 server 版本 3.5+ 且能力探测成功） | 写进 `~/.tmux.conf` **最前面**的独立 marker 块（你后面写的任何一行都能盖掉它）+ 开启的选项对运行中的 server `set -g`；关闭只撤文件设置，运行中的值不动，变更对新 server 生效。全关时整块删掉 |
 | `[harness]` | `commands`（默认空串，逗号分隔的可执行文件名，如 `cursor-agent,aider`；环境变量 `ATM_HARNESS_COMMANDS`） | 允许 `atm <命令> [参数...]` 进同一套 cgroup 内存闸门、在侧栏与 `atm health` 中识别为 AI 进程、并在 `atm doctor` 与 shell 补全里体现；保存前严格校验 ASCII 命令名、去重保序，并拒绝 `atm` 内置子命令名 |
 
 `[tmux]` 除组合键外默认全部「不写」：开了才写 `set -g mouse on`，关了也不写 `off`。组合键 2026-10-18 起默认开（Pi / Claude Code 的 Shift+Enter 需要），所以 `atm install` 会写一个只有 `set -g extended-keys on`（3.5+ 再加 `csi-u` 格式）的块。
@@ -516,6 +516,8 @@ live set 或读回失败时明确区分已保存的 TOML/tmux 块和未确认的
 不证明 Windows Terminal 的 modified Enter 工作。atm 不改 `terminal-features`/通配能力，
 不强制 `always`，也不重启 server 消警告。外层终端、IDE、SSH 要手动验证；
 Pi 的 `Ctrl+J` 换行、Windows/WSL 默认 `Ctrl+Q` follow-up 是可用的回退路径。
+
+`tmux_compat.py` 集中维护 tmux 版本解析（完整区分补丁字母如 `3.5a` / `3.6` / `3.6a`，开发版保守记为未知）、特性版本门槛（`display-popup >= 3.2`、`extended-keys >= 3.2`、`extended-keys-format >= 3.5`）与已知上游缺陷（如 `3.6 <= v < 3.7` 开启 `pane-border-status top` 触发 `tmux/tmux#4715` 导致横线鼠标拖不动，另见 `#4823`，而 `bottom` / `off` 正常）。`atm config tmux.*`、`atm install` 与 `atm doctor`（文本及 `--json` 的 `tmux.version` / `tmux.compatibility`）均复用此表给出非阻塞建议性提示（`doctor` 仅命中建议性警告时 `ok` 仍为 `true`、退出码 `0`）。
 
 #### atm 不承诺它写的 tmux 值最终生效
 

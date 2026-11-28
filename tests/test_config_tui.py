@@ -360,3 +360,22 @@ def test_edit_harness_commands_in_config_tui(cfg_path: Path) -> None:
     assert ed.cfg.harness_commands == "cursor-agent,copilot"
     assert ed.handle_key("s") is Action.SAVED_AND_QUIT
     assert config.load().custom_harness_commands() == ("cursor-agent", "copilot")
+
+
+def test_edit_pane_titles_in_config_tui(cfg_path: Path) -> None:
+    ed = editor()
+    idx = row_index("tmux.pane-titles")
+    ed._cursor = idx
+    hint = ConfigEditor.format_hint("tmux.pane-titles")
+    assert "off" in hint and "top" in hint and "bottom" in hint
+    panel = ed.panel_lines(ed._rows[idx], 60)
+    assert not any("4G / 512M" in ln for ln in panel)
+
+    ed.handle_key("\n")
+    ed.handle_key("\x15")
+    type_text(ed, "bottom")
+    ed.handle_key("\n")
+    assert not ed.editing and ed.error is None
+    assert ed.cfg.tmux_pane_titles == "bottom"
+    assert ed.handle_key("s") is Action.SAVED_AND_QUIT
+    assert config.load().tmux_pane_titles == "bottom"

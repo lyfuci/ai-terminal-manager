@@ -104,7 +104,7 @@ atm 不为消除警告重启 server；外层终端/客户端组合键能力未�
 （`memory.high` / `memory.max` 默认 `auto`：Max = 物理内存 35%、下限 4G，High = Max 的 80%）——
 正常干活的会话不会被限流，失控的那个被兜住。直接敲 `claude` 仍然不受限——前缀即选择。
 `atm doctor` 会报出**正在被限流**的会话；侧栏里哪格一卡住（回收 / IO / CPU / 进程卡在 D 状态）就标 `⚠`。
-开启 `atm config tmux.pane-titles true` 可在每格顶边显示实时 AI 会话标题（同步 `agy` 的 `/rename` / `/resume` 标题，不覆盖 Claude / Pi 的原生标题）。见 [docs/usage-cn.md](docs/usage-cn.md)。
+设置 `atm config tmux.pane-titles top`（或 `bottom` / `off`，兼容旧布尔值 `true` / `false`）可在每格边框显示实时 AI 会话标题（同步 `agy` 的 `/rename` / `/resume` 标题，不覆盖 Claude / Pi 的原生标题）。`atm doctor`、`atm config` 与 `atm install` 同时会按运行中的 tmux server 版本核对兼容性规则（如在 tmux 3.6 命中 `tmux/tmux#4715` 横线拖不动时提示改用 `bottom`）。见 [docs/usage-cn.md](docs/usage-cn.md)。
 
 tmux 没装的话 `atm install` 给出对应包管理器的安装命令，不替你跑 sudo。
 卸载：`atm uninstall && uv tool uninstall ai-terminal-manager`——只删这两个块，你自己的配置一个字不动，克隆下来的插件也不动。

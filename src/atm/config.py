@@ -114,7 +114,7 @@ class Config:
     tmux_history_limit: int = 0  # 0 = 不写；常用 50000（tmux 默认 2000）
     tmux_base_index: int = 0  # 0 = 不写；1 = window / pane 都从 1 开始编号
     tmux_renumber_windows: bool = False
-    tmux_pane_titles: bool = False
+    tmux_pane_titles: str = "off"
     # 开机恢复：resurrect 把布局搭回来之后，让 atm 自动把会话也填回空格子。
     # **默认关**，而且开了也不是无条件跑 —— restore.py 的闸门会先确认闸门齐备、
     # 上一次开机恢复跑完了、可用内存够。「开机全量拉起」正是 2026-08-12 冻死机器的那条路。
@@ -201,7 +201,8 @@ _HELP: dict[str, str] = {
     "tmux.base-index": "window / pane 编号起点；0 = 不写（tmux 从 0 数），1 = 从 1 开始",
     "tmux.renumber-windows": "关掉一个 window 后剩下的自动重新编号，不留空洞",
     "tmux.pane-titles": (
-        "每格顶边显示 AI 会话标题（开启 pane-border-status，并同步 agy 等不设标题 CLI 的会话名）"
+        "每格边框显示 AI 会话标题：off（关）/ top（顶边）/ bottom（底边），"
+        "开启 pane-border-status 并同步 agy 等不设标题 CLI 的会话名"
     ),
     "restore.on-boot": "开机恢复完布局后自动把会话填回空格子（闸门不齐 / 内存不够会自己让路）",
     "restore.min-available": "开机恢复的可用内存下限；MemAvailable 低于它就停手（如 4G）",
@@ -214,6 +215,33 @@ _HELP: dict[str, str] = {
 
 class ConfigError(ValueError):
     pass
+
+
+PANE_TITLES_POSITIONS: tuple[str, ...] = ("off", "top", "bottom")
+
+
+def pane_titles_position(value: object) -> str:
+    """规范化 tmux.pane-titles 值：off | top | bottom（兼容旧布尔值 true->top, false->off）。"""
+    if isinstance(value, bool):
+        return "top" if value else "off"
+    if not isinstance(value, str):
+        raise ConfigError(
+            _("{key} 只能是 off、top 或 bottom（兼容 true/false），收到 {value!r}").format(
+                key="tmux.pane-titles", value=value
+            )
+        )
+    s = value.strip().lower()
+    if s in _FALSE:
+        return "off"
+    if s in _TRUE:
+        return "top"
+    if s in ("top", "bottom"):
+        return s
+    raise ConfigError(
+        _("{key} 只能是 off、top 或 bottom（兼容 true/false），收到 {value!r}").format(
+            key="tmux.pane-titles", value=value
+        )
+    )
 
 
 def explicit_key_format(value: str) -> bool:
@@ -457,6 +485,8 @@ def _coerce(key: str, value: object):
                 )
             )
         return s
+    if key == "tmux.pane-titles":
+        return pane_titles_position(value)
     if key == "harness.commands":
         return _coerce_harness_commands(key, value)
     if key == "keys.conf-path":
@@ -526,6 +556,7 @@ def _coerce_harness_commands(key: str, value: object) -> str:
 def validate(cfg: Config) -> None:
     """跨字段的约束。单字段的在 _coerce 里。"""
     _coerce("tmux.extended-keys-format", cfg.tmux_extended_keys_format)
+    _coerce("tmux.pane-titles", cfg.tmux_pane_titles)
     _coerce("harness.commands", cfg.harness_commands)
     if cfg.keys_pick == cfg.keys_sidebar:
         raise ConfigError(

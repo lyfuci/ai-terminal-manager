@@ -81,6 +81,20 @@ def test_pane_titles_enabled_triggers_immediate_publish_when_live(
     sync.apply_changes(new, old, conf_path=conf)
     assert published == []
 
+    # 从 "off" 切换到 "bottom" 时触发 publish 并写 pane-border-status bottom
+    calls.clear()
+    published.clear()
+    old_str = off(harness_commands="cursor-agent", tmux_pane_titles="off")
+    new_bottom = replace(old_str, tmux_pane_titles="bottom")
+    sync.apply_changes(old_str, new_bottom, conf_path=conf)
+    assert ["set-option", "-g", "pane-border-status", "bottom"] in calls
+    assert published == [("cursor-agent",)]
+
+    # 切回 "off" 时不触发 publish（修复原 bool("off") == True 误触发）
+    published.clear()
+    sync.apply_changes(new_bottom, old_str, conf_path=conf)
+    assert published == []
+
 
 def test_key_change_without_install_only_hints(conf: Path) -> None:
     old = off()

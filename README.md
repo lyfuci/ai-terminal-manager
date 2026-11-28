@@ -123,7 +123,7 @@ sized to the machine (`memory.high` / `memory.max` are `auto`: Max = 35% of RAM 
 Max), so a normal working session is never throttled while a runaway one is contained. Plain `claude` stays
 unlimited — the prefix is the choice. `atm doctor` reports any session that is actually being throttled, and the
 sidebar flags a pane with `⚠` the moment it stalls (reclaim, IO, CPU, or a process stuck in D state).
-Turn on `atm config tmux.pane-titles true` to show live AI session titles on every pane's top border (including live `/rename` and `/resume` sync for `agy`, while keeping native Claude / Pi titles intact).
+Set `atm config tmux.pane-titles top` (or `bottom` / `off`; legacy `true`/`false` stays compatible) to show live AI session titles on every pane border (including live `/rename` and `/resume` sync for `agy`, while keeping native Claude / Pi titles intact). `atm doctor`, `atm config`, and `atm install` also check the running tmux server version against known compatibility rules (such as suggesting `bottom` on tmux 3.6 where `pane-border-status top` hits `tmux/tmux#4715`).
 See [docs/usage.md](https://github.com/lyfuci/ai-terminal-manager/blob/main/docs/usage.md).
 
 If tmux isn't installed, `atm install` prints the install command for your package manager; it never runs sudo for
