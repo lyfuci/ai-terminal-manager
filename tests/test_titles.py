@@ -331,7 +331,7 @@ def test_resolve_cmdline_codex_and_gemini_when_placeholder_or_managed(tmp_path: 
 
 
 def test_resolve_preserves_native_claude_and_pi_titles(tmp_path: Path) -> None:
-    """Claude / Pi 自设了原生标题（✳ ... / π - ...）时绝不覆盖，让 #{pane_title} 透出。"""
+    """Claude / Pi 自设原生标题（✳ ... / π - ...）时同步到 @atm_title 且绝不覆盖 pane_title。"""
     proc = FakeProc(tmp_path)
     proc.add(100, 1, comm="bash")
     proc.add(101, 100, comm="claude", argv=["claude", "--resume", "cc-1"])
@@ -342,26 +342,24 @@ def test_resolve_preserves_native_claude_and_pi_titles(tmp_path: Path) -> None:
         _entry(Source.PI, "pi-1", "Pi 历史标题"),
     )
 
-    assert (
-        titles.resolve_pane_title(
-            _pane(command="claude", title="✳ 正在修单测", pid=100),
+    # 首轮与后续轮（atm_title==pane_title）均保留原生标题，不被 CC · / PI · 覆盖
+    for atm_title in ("", "✳ 正在修单测"):
+        assert titles.resolve_pane_title(
+            _pane(command="claude", title="✳ 正在修单测", atm_title=atm_title, pid=100),
             agy_sessions={},
             index_entries=entries,
             hostname="my-host",
             proc_root=proc.root,
-        )
-        is None
-    )
-    assert (
-        titles.resolve_pane_title(
-            _pane(command="pi", title="π - auth refactor", pid=200),
+        ) == titles.ResolvedTitle(text="✳ 正在修单测", authoritative=False)
+
+    for atm_title in ("", "π - auth refactor"):
+        assert titles.resolve_pane_title(
+            _pane(command="pi", title="π - auth refactor", atm_title=atm_title, pid=200),
             agy_sessions={},
             index_entries=entries,
             hostname="my-host",
             proc_root=proc.root,
-        )
-        is None
-    )
+        ) == titles.ResolvedTitle(text="π - auth refactor", authoritative=False)
 
 
 def test_resolve_non_ai_pane_returns_none_and_custom_harness_falls_back(tmp_path: Path) -> None:
@@ -461,13 +459,14 @@ def test_publish_titles_clears_stale_atm_title_after_watcher_restart(
 def test_health_border_format_includes_atm_title_and_health_option() -> None:
     fmt = tmux.pane_border_format()
     assert fmt == (
-        "#{?pane_active,#[reverse],}#{pane_index}#[default] "
-        "#{?#{@atm_title},#{=/40/…:@atm_title},#{=/40/…:pane_title}}"
+        "#{?pane_active,#[reverse],}#{pane_index}#[default]"
+        "#{?#{@atm_title}, #{=/40/…:@atm_title},}"
         "#[align=right]#{@atm_health} "
     )
     assert cli._border_format() == fmt
     assert health.BORDER_OPTION in fmt
     assert tmux.TITLE_OPTION in fmt
+    assert "pane_title" not in fmt
 
 
 def test_resolve_agy_cmdline_fallback_is_authoritative_without_presence_lock(

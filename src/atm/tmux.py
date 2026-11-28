@@ -26,15 +26,15 @@ from .i18n import _
 # 命令名在 `uv run atm` 和 `python -m atm` 两种起法下不一样。
 # 实测（tmux 3.6）`#{@atm_sidebar}` 在 list-panes 的格式串里能直接读到。
 SIDEBAR_OPTION = "@atm_sidebar"
-# 后台同步的 AI 格子实时标题（tmux pane 级用户选项）；为空时边框回退到 pane_title。
+# 后台同步的 AI 格子实时标题（tmux pane 级用户选项）；非 AI 格子留空，边框仅显示编号。
 TITLE_OPTION = "@atm_title"
 
 
 def pane_border_format(*, health_option: str = "@atm_health") -> str:
-    """pane 顶边格式：左侧编号 + 标题（优先 @atm_title，回退 pane_title），右侧健康状态。"""
+    """pane 顶边格式：左侧编号 + AI 会话标题（非 AI 格子不显示标题），右侧健康状态。"""
     return (
-        "#{?pane_active,#[reverse],}#{pane_index}#[default] "
-        f"#{{?#{{{TITLE_OPTION}}},#{{=/40/…:{TITLE_OPTION}}},#{{=/40/…:pane_title}}}}"
+        "#{?pane_active,#[reverse],}#{pane_index}#[default]"
+        f"#{{?#{{{TITLE_OPTION}}}, #{{=/40/…:{TITLE_OPTION}}},}}"
         f"#[align=right]#{{{health_option}}} "
     )
 
