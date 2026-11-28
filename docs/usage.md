@@ -218,6 +218,14 @@ Key diagnostics use fixed translated cause labels; arbitrary subprocess output a
 version/key values are never copied into these reports.
 
 `atm codex …`, `atm pi …`, `atm gemini …`, `atm opencode …` and `atm agy …` work the same. `prefix + a` dispatch and sidebar resume use the same settings.
+To run other AI CLIs (such as `cursor-agent`, `copilot`, `qwen`, `hermes`) through the same memory gate and have the sidebar sort/highlight them as AI panes, list them in `harness.commands` (env `ATM_HARNESS_COMMANDS`; built-in `atm` subcommands are reserved):
+
+```bash
+atm config harness.commands cursor-agent,copilot
+atm cursor-agent --help        # runs inside the cgroup gate; args pass through untouched
+```
+
+`atm doctor` also checks whether configured custom harnesses are on `PATH`. If your Antigravity CLI data lives outside `~/.gemini/antigravity-cli`, point `ATM_AGY_DIR` to the directory containing `conversation_summaries.db`.
 `atm install` also writes an aggregate `atm-ai.slice` (50% / 65% of RAM) so N sessions together can't
 take the machine down; `atm doctor` reports both layers. Details and the numbers behind the defaults:
 [reference.md](reference.md#内存闸门默认开).

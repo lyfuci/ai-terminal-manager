@@ -119,10 +119,73 @@ def test_doctor_json_shape(cfg_path: Path, tmp_path: Path, monkeypatch, capsys) 
     monkeypatch.setattr(index_mod, "build", lambda use_cache=True: SessionIndex((), stats))
     assert cli.main(["doctor", "--json"]) == cli.EXIT_OK
     data = json.loads(capsys.readouterr().out)
-    for key in ("version", "sources", "clis", "tmux", "persistence", "memory", "index", "ok"):
+    for key in (
+        "version",
+        "sources",
+        "clis",
+        "harnesses",
+        "tmux",
+        "persistence",
+        "memory",
+        "index",
+        "ok",
+    ):
         assert key in data
     assert set(data["sources"]) == {"claude", "codex", "pi", "gemini", "opencode", "agy"}
+    assert data["harnesses"] == {}
     assert data["ok"] is True
+
+
+def test_doctor_reports_custom_harnesses_and_agy_dir_env(
+    cfg_path: Path, tmp_path: Path, monkeypatch, capsys
+) -> None:
+    import shutil
+
+    from atm import index as index_mod
+    from atm.model import IndexStats, SessionIndex
+
+    from .conftest import write_agy_db
+
+    custom_agy = tmp_path / "my-agy"
+    write_agy_db(custom_agy, [{"conversation_id": "agy-env-1", "title": "t"}])
+    monkeypatch.setenv("ATM_AGY_DIR", str(custom_agy))
+    config.save(config.set_value(config.Config(), "harness.commands", "cursor-agent,missing-cli"))
+    monkeypatch.setattr(
+        shutil,
+        "which",
+        lambda name: "/usr/local/bin/cursor-agent" if name == "cursor-agent" else None,
+    )
+    monkeypatch.setattr(
+        index_mod,
+        "build",
+        lambda use_cache=True: SessionIndex((), IndexStats(0, 0, 0, 0, 1)),
+    )
+
+    assert cli.main(["doctor", "--json"]) == cli.EXIT_OK
+    data = json.loads(capsys.readouterr().out)
+    assert data["sources"]["agy"] == {
+        "root": str(custom_agy),
+        "exists": True,
+        "files": 1,
+    }
+    assert data["harnesses"] == {
+        "cursor-agent": "/usr/local/bin/cursor-agent",
+        "missing-cli": None,
+    }
+
+    assert cli.main(["doctor"]) == cli.EXIT_OK
+    out = capsys.readouterr().out
+    assert "cursor-agent: /usr/local/bin/cursor-agent" in out
+    assert "missing-cli:" in out
+    assert str(custom_agy) in out
+
+
+def test_completion_includes_configured_custom_harnesses(cfg_path: Path, capsys) -> None:
+    config.save(config.set_value(config.Config(), "harness.commands", "cursor-agent"))
+    assert cli.main(["completion", "bash"]) == cli.EXIT_OK
+    out = capsys.readouterr().out
+    assert "cursor-agent" in out
+    assert "harness.commands" in out
 
 
 def test_doctor_json_reports_config_error_and_exit_1(

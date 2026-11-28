@@ -212,6 +212,14 @@ Windows/WSL の既定 `Ctrl+Q` follow-up は代替手段として使える。
 未知のバージョン/キー値を報告に転載しない。
 
 `atm codex …` / `atm pi …` / `atm gemini …` / `atm opencode …` / `atm agy …` も同じ。`prefix + a` の投入とサイドバーの resume も同じ設定を使う。
+他の AI CLI（`cursor-agent`、`copilot`、`qwen`、`hermes` など）も同じメモリゲート経由で起動し、サイドバーで AI ペインとして先頭・太字表示したい場合は、`harness.commands` にカンマ区切りで登録する（環境変数 `ATM_HARNESS_COMMANDS`；`atm` 組み込みサブコマンド名は予約済み）：
+
+```bash
+atm config harness.commands cursor-agent,copilot
+atm cursor-agent --help        # cgroup ゲート内で起動；引数はそのまま透過
+```
+
+設定済みのカスタム harness が `PATH` にあるかも `atm doctor` が確認する。Antigravity CLI のデータが既定の `~/.gemini/antigravity-cli` 以外にある場合は、`conversation_summaries.db` を含むディレクトリを `ATM_AGY_DIR` で指定できる。
 `atm install` は合計用の `atm-ai.slice`（物理メモリの 50% / 65%）も書き、N 本合計でもマシンを落とさない；
 `atm doctor` は両層を報告する。デフォルト値の根拠は [reference.md](reference.md#内存闸门默认开)。
 

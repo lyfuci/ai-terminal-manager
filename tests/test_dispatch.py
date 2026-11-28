@@ -144,9 +144,13 @@ def test_print_target_never_touches_tmux(monkeypatch: pytest.MonkeyPatch) -> Non
 
 def test_dispatch_to_existing_idle_pane(monkeypatch: pytest.MonkeyPatch) -> None:
     sent: list[tuple[str, str]] = []
+    titles: list[tuple[str, str]] = []
     monkeypatch.setattr(tmux_mod, "has_server", lambda: True)
     monkeypatch.setattr(tmux_mod, "list_panes", lambda: (make_pane("%2", "bash"),))
     monkeypatch.setattr(tmux_mod, "send_line", lambda pane, text, **kw: sent.append((pane, text)))
+    monkeypatch.setattr(
+        tmux_mod, "set_pane_title", lambda pane, title: titles.append((pane, title))
+    )
     monkeypatch.setattr(tmux_mod, "select_pane", lambda pane: None)
 
     result = dispatch_mod.dispatch(make_entry(), DispatchTarget.existing("%2"))
@@ -154,6 +158,44 @@ def test_dispatch_to_existing_idle_pane(monkeypatch: pytest.MonkeyPatch) -> None
     assert result.pane_id == "%2"
     assert result.created_pane is False
     assert sent == [("%2", "cd /tmp && claude --resume aaaa-bbbb")]
+    assert titles == []
+
+
+def test_dispatch_agy_sets_initial_pane_title_and_ignores_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from dataclasses import replace
+
+    from atm.model import UNTITLED
+
+    titles: list[tuple[str, str]] = []
+    monkeypatch.setattr(tmux_mod, "has_server", lambda: True)
+    monkeypatch.setattr(tmux_mod, "list_panes", lambda: (make_pane("%2", "bash"),))
+    monkeypatch.setattr(tmux_mod, "send_line", lambda *a, **k: None)
+    monkeypatch.setattr(tmux_mod, "select_pane", lambda pane: None)
+    monkeypatch.setattr(
+        tmux_mod, "set_pane_title", lambda pane, title: titles.append((pane, title))
+    )
+
+    entry = replace(make_entry(Source.AGY), title="\x1b[31m修缓存\x07")
+    dispatch_mod.dispatch(entry, DispatchTarget.existing("%2"))
+    assert titles == [("%2", "AG · 修缓存")]
+
+    titles.clear()
+    dispatch_mod.dispatch(
+        replace(make_entry(Source.AGY), title=UNTITLED), DispatchTarget.existing("%2")
+    )
+    dispatch_mod.dispatch(
+        replace(make_entry(Source.AGY), title="   "), DispatchTarget.existing("%2")
+    )
+    assert titles == []
+
+    def fail_title(pane, title):
+        raise tmux_mod.TmuxError("cannot set title")
+
+    monkeypatch.setattr(tmux_mod, "set_pane_title", fail_title)
+    result = dispatch_mod.dispatch(make_entry(Source.AGY), DispatchTarget.existing("%2"))
+    assert result.pane_id == "%2"
 
 
 def test_dispatch_refuses_busy_pane(monkeypatch: pytest.MonkeyPatch) -> None:

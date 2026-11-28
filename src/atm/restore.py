@@ -59,13 +59,18 @@ _SESSION_FIELD, _WINDOW_FIELD, _PANE_FIELD = 1, 2, 5
 _COMMAND_FIELD = 10
 _ACTIVE_VALUES = ("0", "1")
 
-# 恢复参数的短写法。RESUME_PROGRAMS 记的是 atm 投递时用的长写法，存档里却是用户手敲的原样。
+# 恢复参数的短写法与别名写法。RESUME_PROGRAMS 记的是 atm 投递用的主长写法，存档里是用户手敲原样。
 # 实测 `claude --help`：`-r, --resume [value]`；`gemini --help`：`-r, --resume`；
-# `opencode --help`：`-s, --session`。codex 是子命令 `resume`，没有短写法；pi 本机没装，不猜。
+# `opencode --help`：`-s, --session`；`agy --help`：`-r, --resume, --conversation <id>`
+# （`-c` / `--continue` 只恢复最近一条，不吃 ID）。codex 是子命令 `resume`，无短写法；pi 不猜。
 _SHORT_FLAGS: dict[Source, str] = {
     Source.CLAUDE: "-r",
     Source.GEMINI: "-r",
     Source.OPENCODE: "-s",
+    Source.AGY: "-r",
+}
+_EXTRA_FLAGS: dict[Source, tuple[str, ...]] = {
+    Source.AGY: ("--resume",),
 }
 
 
@@ -182,17 +187,22 @@ def _session_of(command: str) -> tuple[Source, str, str] | None:
         if argv[0] != program:
             continue
         long_flag = argv[1]
-        flags = {long_flag, _SHORT_FLAGS.get(source, long_flag)}
+        flags = {long_flag, *_EXTRA_FLAGS.get(source, ())}
+        short_flag = _SHORT_FLAGS.get(source)
+        if short_flag:
+            flags.add(short_flag)
+        long_flags = tuple(flag for flag in flags if flag.startswith("--"))
         for index, word in enumerate(words[1:], start=1):
             if word == "--":
                 break
             rest = words[index + 1 :]
-            if long_flag.startswith("--") and word.startswith(f"{long_flag}="):
-                value = word[len(long_flag) + 1 :]
+            matched_eq = next((flag for flag in long_flags if word.startswith(f"{flag}=")), None)
+            if matched_eq is not None:
+                value = word[len(matched_eq) + 1 :]
                 if value:
                     return source, value, " ".join([value, *rest])
                 continue
-            # `claude -r --verbose`：-r 没带值（打开选择器），后面是别的参数，不是会话
+            # `claude -r --verbose` / `agy -r --verbose`：没带值，后面是别的参数，不是会话
             if word in flags and rest and not rest[0].startswith("-"):
                 return source, rest[0], " ".join(rest)
     return None

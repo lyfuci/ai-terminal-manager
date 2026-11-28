@@ -137,11 +137,36 @@ def test_parses_every_source_resume_spelling() -> None:
         ("-r 没带值、后面是别的参数", save_line(full="claude -r --verbose")),
         ("没有恢复参数的新会话", save_line(full="/home/user/.local/bin/claude agents")),
         ("agy 的 -c 只恢复最近一条，不接会话 id", save_line(command="agy", full="agy -c foo")),
+        ("agy 的 --continue 不接会话 id", save_line(command="agy", full="agy --continue foo")),
+        ("agy 的 -r 没带值、后面是别的参数", save_line(command="agy", full="agy -r --verbose")),
+        ("agy 的 --resume= 空值", save_line(command="agy", full="agy --resume=")),
+        ("agy 的 -- 之后停止解析", save_line(command="agy", full="agy -- --resume agy_9")),
         ("空行", ""),
     ],
 )
 def test_skips_lines_it_cannot_use(name: str, line: str) -> None:
     assert restore.parse_save(line) == (), name
+
+
+def test_parses_agy_resume_flag_aliases() -> None:
+    """实测 `agy --help`：`--conversation`、`--resume`、`-r` 均按 ID 恢复对话。"""
+    lines = "\n".join(
+        [
+            save_line(pane="1", command="agy", full="/usr/bin/agy --conversation agy_1"),
+            save_line(pane="2", command="agy", full="/usr/bin/agy --conversation=agy_2"),
+            save_line(pane="3", command="agy", full="/usr/bin/agy --resume agy_3"),
+            save_line(pane="4", command="agy", full="/usr/bin/agy --resume=agy_4"),
+            save_line(pane="5", command="agy", full="agy -r agy_5"),
+        ]
+    )
+    found = [(s.pane, s.source, s.session_id) for s in restore.parse_save(lines)]
+    assert found == [
+        ("1", Source.AGY, "agy_1"),
+        ("2", Source.AGY, "agy_2"),
+        ("3", Source.AGY, "agy_3"),
+        ("4", Source.AGY, "agy_4"),
+        ("5", Source.AGY, "agy_5"),
+    ]
 
 
 def test_one_bad_line_does_not_lose_the_good_ones() -> None:

@@ -95,8 +95,8 @@ uninitialised, falling back to `last_user_input_time` or per-session file mtime)
 `parent_conversation_id` or `nesting_depth > 0` and are excluded. When both `title` and `preview` are blank, atm scans
 `brain/<id>/.system_generated/logs/transcript.jsonl` (`USER_INPUT`), unwrapping `<USER_REQUEST>…</USER_REQUEST>` first so
 `strip_wrapper_blocks` does not eat the user's prompt along with `<ADDITIONAL_METADATA>`. Synthetic `<db>#<id>` FileRefs
-pair with `conversations/<id>.db` byte sizes (`mode=ro`), and because the root sits under `~/.gemini/antigravity-cli/`,
-cache-source attribution checks `/antigravity-cli/` before `/.gemini/`. Resume: `agy --conversation <id>` (`-c` only
+pair with `conversations/<id>.db` byte sizes (`mode=ro`), `ATM_AGY_DIR` overrides the data directory, and because the default root sits under `~/.gemini/antigravity-cli/`,
+cache-source attribution checks `/antigravity-cli/` and `/conversation_summaries.db#` before `/.gemini/`. Resume: `agy --conversation <id>` (`--resume` and `-r` are aliases also parsed by `atm restore`; `-c` / `--continue` only
 resumes the latest session and takes no ID).
 
 **All three need injection-wrapper filtering**: Codex measurably inserts a 10,865-character

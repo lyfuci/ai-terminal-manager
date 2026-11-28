@@ -33,8 +33,32 @@ log = logging.getLogger(__name__)
 
 # systemd 认的内存大小：纯数字（字节）或带 K/M/G/T 后缀；`infinity` 表示不限。
 _SIZE_RE = re.compile(r"^(\d+(\.\d+)?[KMGT]?|infinity)$", re.IGNORECASE)
+_HARNESS_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]*$", re.ASCII)
 _TRUE = {"1", "true", "yes", "on"}
 _FALSE = {"0", "false", "no", "off"}
+
+# atm 自己的非启动子命令，禁止被 harness.commands 抢占。
+RESERVED_SUBCOMMANDS: frozenset[str] = frozenset(
+    {
+        "list",
+        "pick",
+        "resume",
+        "restore",
+        "index",
+        "panes",
+        "sidebar",
+        "swap",
+        "park",
+        "prune",
+        "health",
+        "doctor",
+        "install",
+        "update",
+        "completion",
+        "config",
+        "uninstall",
+    }
+)
 
 
 def config_path() -> Path:
@@ -96,6 +120,13 @@ class Config:
     restore_on_boot: bool = False
     # 开机恢复前和每条投递前都看一眼 MemAvailable，低于这个数就不再往下投。
     restore_min_available: str = "4G"
+    # 自定义 AI CLI 命令名（逗号分隔，如 cursor-agent,copilot）：
+    # 支持 `atm <命令> [参数...]` 进内存闸门，并在侧栏 / 格子健康里识别为 AI 进程。
+    harness_commands: str = ""
+
+    def custom_harness_commands(self) -> tuple[str, ...]:
+        """解析并去重后的自定义 AI harness 命令名元组。"""
+        return parse_harness_commands(self.harness_commands)
 
     def memory_limit(self) -> dispatch.MemoryLimit | None:
         """按配置生成闸门；关了或机器不支持就是 None（= 不套）。"""
@@ -140,6 +171,7 @@ KEYS: dict[str, str] = {
     "tmux.renumber-windows": "tmux_renumber_windows",
     "restore.on-boot": "restore_on_boot",
     "restore.min-available": "restore_min_available",
+    "harness.commands": "harness_commands",
 }
 
 _HELP: dict[str, str] = {
@@ -168,6 +200,10 @@ _HELP: dict[str, str] = {
     "tmux.renumber-windows": "关掉一个 window 后剩下的自动重新编号，不留空洞",
     "restore.on-boot": "开机恢复完布局后自动把会话填回空格子（闸门不齐 / 内存不够会自己让路）",
     "restore.min-available": "开机恢复的可用内存下限；MemAvailable 低于它就停手（如 4G）",
+    "harness.commands": (
+        "自定义 AI CLI 命令名，逗号分隔（如 cursor-agent,copilot）；"
+        "支持 atm <命令> 进内存闸门及侧栏识别"
+    ),
 }
 
 
@@ -416,6 +452,8 @@ def _coerce(key: str, value: object):
                 )
             )
         return s
+    if key == "harness.commands":
+        return _coerce_harness_commands(key, value)
     if key == "keys.conf-path":
         return str(Path(s).expanduser().resolve()) if s else ""
     if key == "memory.slice":
@@ -443,9 +481,47 @@ def _coerce(key: str, value: object):
     return validate_size(key, s)
 
 
+def parse_harness_commands(raw: str, *, key: str = "harness.commands") -> tuple[str, ...]:
+    """解析并校验逗号分隔的自定义 AI harness 命令名（去重保序）。"""
+    stripped = raw.strip()
+    if not stripped:
+        return ()
+    seen: set[str] = set()
+    result: list[str] = []
+    for part in stripped.split(","):
+        name = part.strip()
+        if not name:
+            raise ConfigError(
+                _("{key} 里不能有空的命令名，收到 {value!r}").format(key=key, value=raw)
+            )
+        if not _HARNESS_NAME_RE.fullmatch(name):
+            raise ConfigError(
+                _(
+                    "{key} 里的 {name!r} 不是合法的命令名（仅允许 ASCII 字母数字开头及 . _ + -）"
+                ).format(key=key, name=name)
+            )
+        if name in RESERVED_SUBCOMMANDS:
+            raise ConfigError(
+                _("{key} 不能使用 atm 内置子命令 {name!r}").format(key=key, name=name)
+            )
+        if name not in seen:
+            seen.add(name)
+            result.append(name)
+    return tuple(result)
+
+
+def _coerce_harness_commands(key: str, value: object) -> str:
+    if not isinstance(value, str):
+        raise ConfigError(
+            _("{key} 要逗号分隔的命令名字符串，收到 {value!r}").format(key=key, value=value)
+        )
+    return ",".join(parse_harness_commands(value, key=key))
+
+
 def validate(cfg: Config) -> None:
     """跨字段的约束。单字段的在 _coerce 里。"""
     _coerce("tmux.extended-keys-format", cfg.tmux_extended_keys_format)
+    _coerce("harness.commands", cfg.harness_commands)
     if cfg.keys_pick == cfg.keys_sidebar:
         raise ConfigError(
             _("keys.pick 和 keys.sidebar 不能相同（都是 {key!r}）").format(key=cfg.keys_pick)

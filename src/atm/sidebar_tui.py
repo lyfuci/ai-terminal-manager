@@ -13,7 +13,7 @@ import contextlib
 import curses
 import locale
 import time
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -81,7 +81,7 @@ Row = SectionHeader | RunningRow | ScoredEntry | SlotRow
 Placeable = RunningRow | ScoredEntry
 
 
-def run_sidebar(*, memory: MemoryLimit | None = None) -> int:
+def run_sidebar(*, memory: MemoryLimit | None = None, extra_commands: Collection[str] = ()) -> int:
     """入口。必须在 tmux 的某个 pane 里跑（靠 $TMUX_PANE 认自己）。"""
     self_id = tmux.current_pane_id()
     if self_id is None:
@@ -89,14 +89,21 @@ def run_sidebar(*, memory: MemoryLimit | None = None) -> int:
     sidebar.mark_sidebar(self_id)
     locale.setlocale(locale.LC_ALL, "")
     with contextlib.suppress(KeyboardInterrupt):
-        curses.wrapper(_Sidebar(self_id, memory).run)
+        curses.wrapper(_Sidebar(self_id, memory, extra_commands=extra_commands).run)
     return 0
 
 
 class _Sidebar(_Screen):
-    def __init__(self, self_id: str, memory: MemoryLimit | None) -> None:
+    def __init__(
+        self,
+        self_id: str,
+        memory: MemoryLimit | None,
+        *,
+        extra_commands: Collection[str] = (),
+    ) -> None:
         self._self_id = self_id
         self._memory = memory
+        self._extra_commands: frozenset[str] = frozenset(extra_commands)
         self._window_id = ""
         self._panes: tuple[Pane, ...] = ()
         self._entries: tuple[SessionEntry, ...] = ()
@@ -154,9 +161,11 @@ class _Sidebar(_Screen):
             self._recorder = health.try_lock(log.with_name("health.lock"))
             if self._recorder is not None:
                 self._tracker.log = log
-        panes = sidebar.running_panes(self._panes, exclude=self._self_id)
+        panes = sidebar.running_panes(
+            self._panes, exclude=self._self_id, extra_commands=self._extra_commands
+        )
         result = health.sample([(p.id, p.pid) for p in panes], previous=self._tracker.last)
-        labels = {p.id: _pane_label(p) for p in panes}
+        labels = {p.id: _pane_label(p, extra_commands=self._extra_commands) for p in panes}
         changes = self._tracker.update(result, labels, now=time.time())
         if self._recorder is None:
             return
@@ -206,14 +215,17 @@ class _Sidebar(_Screen):
             ("Enter", _("运行中：换进主格；历史：后台恢复再换进主格")),
             ("^T", _("先挑换进哪格（数字 = prefix+q 显示的编号）")),
             ("^X", _("把选中的格子收进后台窗口 bg，进程继续跑")),
-            ("Tab", _("切来源：全部 → Claude → Codex → Pi")),
+            ("Tab", _("切来源：全部 → Claude → Codex → Pi → Gemini → opencode → agy")),
             ("^R", _("重建索引并刷新格子")),
             ("^U / Esc", _("清空搜索；选格中的 Esc = 取消选格")),
             ("^C", _("退出侧栏（prefix+b 再开）")),
             (_("F1 / ?（搜索框为空时）"), _("这份帮助")),
             ("", ""),
             ("←", _("主格；右侧标窗口名的格子在别的 window（多半是 bg）")),
-            (_("粗体"), _("AI 进程（claude / codex / pi）")),
+            (
+                _("粗体"),
+                _("AI 进程（claude / codex / pi / gemini / opencode / agy 及 harness.commands）"),
+            ),
             ("⚠", _("这一格正被拖慢或卡住：内存 / IO / CPU / 卡D；atm health 看详情和统计")),
         )
 
@@ -403,7 +415,9 @@ class _Sidebar(_Screen):
                 is_main=slot is not None and p.id == slot.id,
                 here=p.window_id == self._window_id,
             )
-            for p in sidebar.running_panes(self._panes, exclude=self._self_id)
+            for p in sidebar.running_panes(
+                self._panes, exclude=self._self_id, extra_commands=self._extra_commands
+            )
         ]
         if self._query:
             running = [r for r in running if score(self._query, _pane_haystack(r.pane)) is not None]
@@ -497,7 +511,7 @@ class _Sidebar(_Screen):
             self._draw_running(stdscr, y, width, row, base)
             return
         if isinstance(row, SlotRow):
-            label = _pane_label(row.pane)
+            label = _pane_label(row.pane, extra_commands=self._extra_commands)
             x = self._put(stdscr, y, 0, f"{row.pane.pane_index} ", base | curses.A_BOLD)
             room = max(0, width - x - 3)
             x = self._put(stdscr, y, x, pad_display(truncate_display(label, room), room), base)
@@ -515,11 +529,13 @@ class _Sidebar(_Screen):
         self, stdscr: curses.window, y: int, width: int, row: RunningRow, base: int
     ) -> None:
         pane = row.pane
-        label = _pane_label(pane)
+        label = _pane_label(pane, extra_commands=self._extra_commands)
         # 右侧：主格标 ←；不在本窗口的标它所在 window 的名字（多半是 bg）
         tail = "←" if row.is_main else ("" if row.here else pane.window_name[:6])
         room = max(0, width - 1 - display_width(tail) - (1 if tail else 0))
-        attr = base | (curses.A_BOLD if sidebar.is_ai_pane(pane) else 0)
+        attr = base | (
+            curses.A_BOLD if sidebar.is_ai_pane(pane, extra_commands=self._extra_commands) else 0
+        )
         x = 0
         problems = self._problems(pane.id)
         if problems:
@@ -542,7 +558,11 @@ class _Sidebar(_Screen):
             line = self._status
         elif self._placing is not None:
             what = self._placing
-            name = _pane_label(what.pane) if isinstance(what, RunningRow) else what.entry.title
+            name = (
+                _pane_label(what.pane, extra_commands=self._extra_commands)
+                if isinstance(what, RunningRow)
+                else what.entry.title
+            )
             line = _("把「{v0}」换进…").format(v0=truncate_display(name, 18))
         else:
             row = self._selected()

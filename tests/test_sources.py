@@ -1210,3 +1210,24 @@ def test_agy_never_writes_to_the_database(agy_root: Path) -> None:
 
     list(agy.discover(agy_root))
     assert db.read_bytes() == before
+
+
+def test_agy_default_root_honors_atm_agy_dir_env(tmp_path: Path, monkeypatch) -> None:
+    """`ATM_AGY_DIR` 覆盖 agy 根目录，支持动态生效和 `~` 展开。"""
+    monkeypatch.delenv("ATM_AGY_DIR", raising=False)
+    assert agy.default_root() == agy.DEFAULT_ROOT
+
+    custom = tmp_path / "custom-agy-root"
+    write_agy_db(custom, [{"conversation_id": _AGY_ID, "title": "自定义目录里的会话"}])
+    monkeypatch.setenv("ATM_AGY_DIR", str(custom))
+
+    assert agy.default_root() == custom
+    sessions = agy.load_sessions()
+    refs = list(agy.discover(sessions=sessions))
+    assert len(refs) == 1
+    entry = agy.parse(refs[0], sessions)
+    assert entry is not None and entry.title == "自定义目录里的会话"
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("ATM_AGY_DIR", "~/custom-agy-root")
+    assert agy.default_root() == custom

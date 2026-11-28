@@ -14,6 +14,8 @@
 from __future__ import annotations
 
 import contextlib
+import socket
+from collections.abc import Collection
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -36,25 +38,53 @@ class SidebarError(RuntimeError):
 # ---------------------------------------------------------------- 列表
 
 
-def is_ai_pane(pane: Pane) -> bool:
-    return pane.current_command in AI_COMMANDS
+def is_ai_pane(pane: Pane, *, extra_commands: Collection[str] = ()) -> bool:
+    return pane.current_command in AI_COMMANDS or pane.current_command in extra_commands
 
 
-def pane_label(pane: Pane) -> str:
-    """一格在列表里怎么称呼：AI 进程用它自设的标题（✳ 任务名），其余用 命令 + 目录名。"""
-    if is_ai_pane(pane) and pane.title:
+def _is_placeholder_title(title: str, *, hostname: str | None = None) -> bool:
+    """tmux 默认把没改过标题的 pane 设为宿主机名；不发 OSC 标题的 CLI（如 agy）需回退。"""
+    cleaned = title.strip()
+    if not cleaned:
+        return True
+    host = socket.gethostname() if hostname is None else hostname
+    if not host:
+        return False
+    candidates = {host.lower(), host.split(".", 1)[0].lower()}
+    return cleaned.lower() in candidates
+
+
+def pane_label(
+    pane: Pane, *, extra_commands: Collection[str] = (), hostname: str | None = None
+) -> str:
+    """一格在列表里怎么称呼：AI 进程用它自设的标题（✳ 任务名），否则用 命令 + 目录名。"""
+    if is_ai_pane(pane, extra_commands=extra_commands) and not _is_placeholder_title(
+        pane.title, hostname=hostname
+    ):
         return pane.title
     base = pane.current_path.rstrip("/").rsplit("/", 1)[-1] or pane.current_path
     return f"{pane.current_command}  {base}"
 
 
-def running_panes(panes: tuple[Pane, ...], *, exclude: str | None = None) -> tuple[Pane, ...]:
+def running_panes(
+    panes: tuple[Pane, ...],
+    *,
+    exclude: str | None = None,
+    extra_commands: Collection[str] = (),
+) -> tuple[Pane, ...]:
     """侧栏列表：去掉侧栏自己，AI 进程排前面，其余按 session/window/pane 顺序。
 
     `exclude` 是侧栏自己的 pane_id —— 侧栏还没来得及打标记时也能把自己排除掉。
     """
     rows = [p for p in panes if not p.is_sidebar and p.id != exclude]
-    rows.sort(key=lambda p: (0 if is_ai_pane(p) else 1, p.session, p.window_index, p.pane_index))
+    rows.sort(
+        key=lambda p: (
+            0 if is_ai_pane(p, extra_commands=extra_commands) else 1,
+            p.session,
+            p.window_index,
+            p.pane_index,
+        )
+    )
     return tuple(rows)
 
 

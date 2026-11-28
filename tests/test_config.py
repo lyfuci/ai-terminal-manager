@@ -319,3 +319,111 @@ def test_keys_health_must_differ_from_other_keys():
         config.validate(config.Config(keys_health="a"))
     with pytest.raises(config.ConfigError, match=r"keys\.health"):
         config.validate(config.Config(keys_health="b"))
+
+
+# ---------------------------------------------------------------- 自定义 AI harness
+
+
+def test_harness_commands_roundtrip_dedup_and_env(cfg_path: Path, monkeypatch) -> None:
+    assert config.Config().harness_commands == ""
+    assert config.Config().custom_harness_commands() == ()
+
+    cfg = config.set_value(
+        config.Config(), "harness.commands", " cursor-agent , copilot , cursor-agent , qwen.cli "
+    )
+    assert cfg.harness_commands == "cursor-agent,copilot,qwen.cli"
+    assert cfg.custom_harness_commands() == ("cursor-agent", "copilot", "qwen.cli")
+    config.save(cfg)
+    assert "[harness]" in cfg_path.read_text(encoding="utf-8")
+
+    loaded, sources = config.load_with_sources()
+    assert loaded.harness_commands == "cursor-agent,copilot,qwen.cli"
+    assert sources["harness.commands"] == "file"
+
+    monkeypatch.setenv("ATM_HARNESS_COMMANDS", "hermes, copilot")
+    loaded, sources = config.load_with_sources()
+    assert loaded.custom_harness_commands() == ("hermes", "copilot")
+    assert sources["harness.commands"] == "env ATM_HARNESS_COMMANDS"
+
+    cleared = config.set_value(cfg, "harness.commands", "   ")
+    assert cleared.harness_commands == ""
+    assert cleared.custom_harness_commands() == ()
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        ",",
+        "cursor-agent,",
+        ",copilot",
+        "cursor-agent,,copilot",
+        "bad/cmd",
+        "../evil",
+        ".hidden",
+        "-flag",
+        "foo bar",
+        "中文",
+        "list",
+        "pick",
+        "resume",
+        "restore",
+        "sidebar",
+        "doctor",
+        "health",
+        "install",
+        "uninstall",
+        "config",
+        "update",
+        "completion",
+        "swap",
+        "park",
+        "prune",
+        "panes",
+        "index",
+        "cursor-agent,doctor",
+    ],
+)
+def test_harness_commands_rejects_invalid_and_reserved_names(bad: str) -> None:
+    with pytest.raises(config.ConfigError):
+        config.set_value(config.Config(), "harness.commands", bad)
+
+
+def test_harness_commands_rejects_non_string_toml_and_direct_validate(cfg_path: Path) -> None:
+    cfg_path.parent.mkdir(parents=True)
+    cfg_path.write_text("[harness]\ncommands = 123\n", encoding="utf-8")
+    with pytest.raises(config.ConfigError):
+        config.load()
+
+    with pytest.raises(config.ConfigError):
+        config.validate(config.Config(harness_commands="bad/cmd"))
+
+
+def test_reserved_subcommands_cover_all_non_launch_cli_subcommands() -> None:
+    """内置 atm 子命令全部进 RESERVED_SUBCOMMANDS，避免未来加子命令时忘了拦。"""
+    from atm import completion
+
+    _, specs = completion.collect(cli._build_parser())
+    non_launch = {s.name for s in specs if s.name not in cli.LAUNCH_PROGRAMS}
+    assert non_launch <= config.RESERVED_SUBCOMMANDS
+
+
+def test_main_routes_custom_harness_through_memory_gate(
+    cfg_path: Path, cgroup_ok, monkeypatch
+) -> None:
+    config.save(config.set_value(config.Config(), "harness.commands", "cursor-agent,copilot"))
+    calls: list[list[str]] = []
+    monkeypatch.setattr(config, "resolve_program", lambda name: f"/bin/{name}")
+    monkeypatch.setattr(cli.os, "execvp", lambda file, argv: calls.append(list(argv)))
+
+    cli.main(["-v", "cursor-agent", "--model", "sonnet", "--help"])
+    assert calls and calls[0][0] == "systemd-run"
+    assert calls[0][-4:] == ["/bin/cursor-agent", "--model", "sonnet", "--help"]
+
+
+def test_main_custom_harness_reports_broken_config_cleanly(
+    cfg_path: Path, monkeypatch, capsys
+) -> None:
+    monkeypatch.setenv("ATM_HARNESS_COMMANDS", "bad/cmd")
+    assert cli.main(["cursor-agent"]) == cli.EXIT_ERROR
+    err = capsys.readouterr().err
+    assert "atm:" in err and "harness.commands" in err

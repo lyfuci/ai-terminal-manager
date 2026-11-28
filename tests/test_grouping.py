@@ -211,3 +211,23 @@ def test_every_source_has_a_display_tag() -> None:
     for source in Source:
         assert SOURCE_TAG.get(source), source
         assert len(SOURCE_TAG[source]) == 2, source
+
+
+def test_every_source_has_an_agent_display_name() -> None:
+    """按 agent 分组时每个 Source 都应有明确的可读名称。"""
+    from atm.tui import _AGENT_NAME
+
+    for source in Source:
+        assert _AGENT_NAME.get(source), source
+    assert (
+        GroupHeader(
+            mode=GroupMode.AGENT, key=Source.GEMINI.value, count=1, newest=datetime.now(tz=UTC)
+        ).label()
+        == "Gemini CLI  (1)"
+    )
+    assert (
+        GroupHeader(
+            mode=GroupMode.AGENT, key=Source.OPENCODE.value, count=2, newest=datetime.now(tz=UTC)
+        ).label()
+        == "opencode  (2)"
+    )

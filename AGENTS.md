@@ -21,7 +21,7 @@ src/atm/            product code (src layout, zero runtime deps, Python >= 3.11)
                     still take effect there
   tmuxopts.py       ~/.tmux.conf common-options block (atm config tmux.*)
   conflicts.py      finds lines OUTSIDE atm's blocks that set the same options; atm reports, never edits them
-  config.py         ~/.config/atm/config.toml: every tunable VALUE (memory.*, keys.*, tmux.*, restore.*); `atm claude|codex|pi|gemini|opencode|agy`
+  config.py         ~/.config/atm/config.toml: every tunable VALUE (memory.*, keys.*, tmux.*, restore.*, harness.*); `atm claude|codex|pi|gemini|opencode|agy|<custom>`
   sync.py           after a config save: rewrite the affected block / unit and apply live. install = ACTIONS only
 tests/              pytest; tmp_path fixtures ONLY — never read real session data
 docs/usage*.md      usage (en/cn/ja); docs/reference.md (Chinese) full options, measured numbers, JSONL formats

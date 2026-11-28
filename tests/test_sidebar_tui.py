@@ -117,3 +117,24 @@ def test_placing_can_target_a_pane_in_same_window(ui) -> None:
     s._begin_place()
     s._pick_slot_by_index(1)
     assert ["swap-pane", "-s", "%bottom", "-t", "%top"] in calls
+
+
+def test_sidebar_recognizes_custom_harness_commands(monkeypatch: pytest.MonkeyPatch) -> None:
+    layout = "\n".join(
+        [
+            _line("%sb", sidebar="1", active="1", pi="0"),
+            _line("%sh", pi="1", command="bash"),
+            _line("%ca", pi="2", command="cursor-agent", title="my-task"),
+        ]
+    )
+    monkeypatch.setattr(tmux, "run", lambda args, **kw: layout if args[0] == "list-panes" else "")
+    monkeypatch.setattr(tmux, "is_installed", lambda: True)
+    monkeypatch.setattr(sidebar_tui, "_INDEX_REFRESH_SECONDS", 10**9)
+    monkeypatch.setattr(
+        index_mod, "build", lambda **kw: index_mod.SessionIndex(entries=(), stats=None)
+    )
+    s = _Sidebar("%sb", None, extra_commands=("cursor-agent",))
+    s._refresh_panes(force=True)
+    s._recompute()
+    running = [r.pane.id for r in s._rows if isinstance(r, RunningRow)]
+    assert running == ["%ca", "%sh"]

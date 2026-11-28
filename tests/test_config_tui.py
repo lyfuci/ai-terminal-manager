@@ -338,3 +338,25 @@ def test_narrow_terminal_falls_back_to_bottom_line() -> None:
     ed._draw(win)
     assert not any(t.startswith("┌") for _y, _x, t in win.cells)
     assert any(y == 21 and x == 0 and "要不要套闸门" in t for y, x, t in win.cells)
+
+
+def test_edit_harness_commands_in_config_tui(cfg_path: Path) -> None:
+    ed = editor()
+    idx = row_index("harness.commands")
+    ed._cursor = idx
+    panel = ed.panel_lines(ed._rows[idx], 60)
+    assert any("逗号分隔" in ln for ln in panel)
+    assert not any("4G / 512M" in ln for ln in panel)
+
+    ed.handle_key("\n")
+    type_text(ed, "list")
+    ed.handle_key("\n")
+    assert ed.editing and ed.error
+
+    ed.handle_key("\x15")
+    type_text(ed, "cursor-agent, copilot")
+    ed.handle_key("\n")
+    assert not ed.editing and ed.error is None
+    assert ed.cfg.harness_commands == "cursor-agent,copilot"
+    assert ed.handle_key("s") is Action.SAVED_AND_QUIT
+    assert config.load().custom_harness_commands() == ("cursor-agent", "copilot")
