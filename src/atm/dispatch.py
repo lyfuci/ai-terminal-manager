@@ -19,9 +19,10 @@ from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 
-from . import tmux
+from . import harnesses, tmux
+from .harnesses import SOURCE_TAG
 from .i18n import _
-from .model import RESUME_PROGRAMS, SOURCE_TAG, UNTITLED, SessionEntry, Source
+from .model import UNTITLED, SessionEntry, Source
 from .text import strip_control, truncate_display
 from .tmux import Pane, SplitDirection, TmuxError
 
@@ -320,6 +321,7 @@ def memory_limits_available() -> bool:
         return False
 
 
+RESUME_PROGRAMS: dict[Source, tuple[str, ...]] = harnesses.RESUME_PROGRAMS
 class TargetKind(StrEnum):
     EXISTING = "existing"  # 投到已有 pane
     SPLIT = "split"  # 从某个 pane 分一个新的出来
@@ -543,11 +545,11 @@ def _try_focus(pane_id: str) -> None:
 
 
 def _maybe_set_pane_title(pane_id: str, entry: SessionEntry) -> None:
-    """为不主动发 OSC 标题的 CLI（目前是 agy）补一个初始 pane 标题，方便侧栏与边框识别。
+    """为不主动发 OSC 标题的 CLI（见 `HarnessSpec.set_initial_pane_title`）补初始 pane 标题。
 
-    实测 tmux `select-pane -t <pane> -T <title>` 只设标题、不抢焦点，且失败不致命。
+    方便侧栏与边框识别；实测 `select-pane -t <pane> -T <title>` 只设标题不抢焦点，失败不致命。
     """
-    if entry.source is not Source.AGY:
+    if not harnesses.get_harness(entry.source).set_initial_pane_title:
         return
     clean = strip_control((entry.name or entry.title or "").strip()).strip()
     if not clean or clean == UNTITLED:

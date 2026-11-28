@@ -16,8 +16,9 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
+from typing import Any
 
 from ..jsonl import iter_all_records, iter_head_records
 from ..model import UNTITLED, FileRef, SessionEntry, Source
@@ -128,6 +129,24 @@ def parse(ref: FileRef, legacy_titles: dict[str, str] | None = None) -> SessionE
         path=ref.path,
         size_bytes=ref.size_bytes,
     )
+
+
+def prepare_ingest(
+    root: Path | None = None, roots: object | None = None
+) -> tuple[Iterator[FileRef], Callable[[FileRef], SessionEntry | None]]:
+    legacy_titles = load_legacy_titles(getattr(roots, "codex_legacy_index", None))
+    return discover(root), lambda ref: parse(ref, legacy_titles)
+
+
+def doctor_extra(root: Path | None = None) -> dict[str, Any]:
+    legacy = LEGACY_INDEX
+    return {
+        "legacyIndex": {
+            "path": str(legacy),
+            "exists": legacy.exists(),
+            "titles": len(load_legacy_titles(legacy)),
+        }
+    }
 
 
 def _is_subagent(payload: dict) -> bool:

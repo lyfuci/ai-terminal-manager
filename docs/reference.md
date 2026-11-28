@@ -283,12 +283,12 @@ pane  main  1  1  :*  1  ✳ github  :/home/sean  1  claude  :/home/…/claude -
 ```
 
 atm 只用其中 5 列：会话名（1）、window（2）、pane（5）、标题（6）、cwd（7）、完整命令行（10）。
-会话从第 10 列反查 `dispatch.RESUME_PROGRAMS` 得到 —— 各家的恢复参数不一样
-（`--resume` / `resume` / `--session`），反查而不是写死，加新来源时这里不用改。
+会话从第 10 列反查 `harnesses.RESUME_PROGRAMS`（经 `dispatch.RESUME_PROGRAMS` 暴露）得到 —— 各家的恢复参数不一样
+（`--resume` / `resume` / `--session` / `--conversation`），反查而不是写死，加新来源时这里不用改。
 
 第 10 列是**用户实际敲的**命令行，所以两件事都得认：
 
-- **短写法与别名**：claude / gemini 的 `-r`、opencode 的 `-s`、agy 的 `-r` 与 `--resume`（`restore._SHORT_FLAGS` / `_EXTRA_FLAGS`，均来自各家 `--help` 实测；`agy -c` / `--continue` 不接会话 ID，刻意忽略）。
+- **短写法与别名**：claude / gemini 的 `-r`、opencode 的 `-s`、agy 的 `-r` 与 `--resume`（集中登记在 `harnesses.SHORT_RESUME_FLAGS` / `EXTRA_RESUME_FLAGS`，均来自各家 `--help` 实测；`agy -c` / `--continue` 不接会话 ID，刻意忽略）。
 - **会话名**：参数后面不一定是 id，常常是 `/rename` 或 `claude -n` 起的名字。规划时先按 id 查索引（来源必须一致），
   查不到再按会话名查：只在**同一来源、同一个 cwd** 里找（`claude -r <名字>` 自己就只找当前项目目录）。
   **只有参数后面就这一个词**时才拿它当名字，而且比的是会话文件里**最后一次**改名的**原文**（不经清洗截断）。
@@ -726,7 +726,7 @@ scope   current = 2633M      ← 比软上限高出 600M，一直下不来
 实测语料：opencode 1.18.29，本机真实库。**唯一一个不是「一个会话一个文件」的源。**
 
 - `session` 表直接带 `id` / `directory`（就是 cwd）/ `title` / `time_created` / `time_updated`，
-  是五个源里**唯一不用从消息内容里猜标题**的
+  是六个源里**唯一不用从消息内容里猜标题**的
 - `parent_id` 非空 = 子 agent 会话，和 codex 的子会话一样排除
 - 标题占位符 `New session - <ISO 时间>` 表示上游还没起名（会话报错/中断），这时才退回去取第一段用户文本
 - 时间是**毫秒** epoch；体积由 `part.data` 的长度聚合出来
@@ -753,7 +753,7 @@ scope   current = 2633M      ← 比软上限高出 600M，一直下不来
   `<USER_REQUEST>…</USER_REQUEST>\n<ADDITIONAL_METADATA>…</ADDITIONAL_METADATA>` 里，必须先提取 `<USER_REQUEST>`
   内部正文再走 `is_junk_prompt` / `clean_title`，否则外层 XML 块会被 `strip_wrapper_blocks` 整段剥空
 - **缓存粒度与路径碰撞**：合成路径 `<db>#<conversation_id>`，体积优先取 `conversations/<id>.db`（回退 `transcript.jsonl`）。
-  由于默认目录位于 `~/.gemini/antigravity-cli/`，且 `ATM_AGY_DIR` 可指向任意目录，`index._cached_source` 必须在匹配 `/.gemini/` 之前先判
+  由于默认目录位于 `~/.gemini/antigravity-cli/`，且 `ATM_AGY_DIR` 可指向任意目录，`harnesses.source_from_cache_path`（由 `index._cached_source` 调用）必须在匹配 `/.gemini/` 之前先判
   `/.gemini/antigravity-cli/` 与 `/conversation_summaries.db#`，否则 `--source gemini` 会误删 `agy` 缓存
 - 恢复：`agy --conversation <id>`（实测 `--resume <id>` 与 `-r <id>` 为同义别名，`atm restore` 均识别；`-c` / `--continue` 只恢复最近一条，不接受会话 ID）。`dispatch` 投递 `agy` 时会补设初始 pane 标题 `AG · <标题>`（失败静默跳过），侧栏也会把默认宿主机名标题回退为 `agy  <目录名>`
 
@@ -775,6 +775,7 @@ scope   current = 2633M      ← 比软上限高出 600M，一直下不来
 ```
 src/atm/
 ├── model.py        # SessionEntry / FileRef / IndexStats —— 全部 frozen，跨边界不传裸 dict
+├── harnesses.py    # 内置 AI CLI 统一注册表（HarnessSpec + 派生视图 + 懒加载适配器，不 import tmux）
 ├── jsonl.py        # 防御式头部读取（字节上限 + 单行上限 + 脏行跳过）
 ├── text.py         # 标题清洗、注入包装剥离、CJK 显示宽度
 ├── sources/

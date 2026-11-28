@@ -8,6 +8,7 @@ sync, no tmux private protocol. Positioning and trade-offs: `README.md`.
 
 ```
 src/atm/            product code (src layout, zero runtime deps, Python >= 3.11)
+  harnesses.py      centralized built-in AI CLI registry (HarnessSpec + derived views, lazy adapter loading; MUST NOT import tmux.py)
   sources/          one adapter per CLI: discover() -> Iterator[FileRef], parse(ref) -> SessionEntry | None
                     opencode and agy use SQLite: they synthesise `<db>#<session_id>` FileRefs, connections are mode=ro
   index.py          aggregation + cache; MUST NOT import tmux.py (keeps the door open for other backends)
@@ -52,9 +53,9 @@ uv build                               # wheel + sdist; sdist excludes research/
    `-L` alone still sources the user's `~/.tmux.conf`; with `@continuum-restore on` that restores their whole saved
    layout into your test server, and the extra server silently disables their autosave. Never touch the default
    server. Details: `.claude/skills/tmux-experiment/SKILL.md`.
-4. **Defensive parsing.** All three JSONL formats were reverse-engineered, not published contracts. Tolerate unknown
+4. **Defensive parsing.** The reverse-engineered session formats are not published contracts. Tolerate unknown
    types / missing fields / dirty lines; one bad record must never take down the index.
-5. **The index layer does not depend on tmux.** `index.py` and everything below it (model / sources / cache / jsonl)
+5. **The index layer does not depend on tmux.** `index.py` and everything below it (model / harnesses / sources / cache / jsonl)
    never import `tmux.py`.
 6. **Never upload session data.** atm is a local tool.
 7. **Performance claims need measurements.** Numbers come from `research/experiments/`; impressions are labelled as such.
@@ -71,7 +72,7 @@ uv build                               # wheel + sdist; sdist excludes research/
 - Session entries are the named type `SessionEntry`, never bare dicts. When discussing "remembering state", say which
   layer: L1 visual / L2 process / L3 conversation (defined in `research/README.md`).
 - TDD: a failing test first for new features; a reproducing test first for bug fixes.
-- Adding a new CLI session source touches 9 places — follow `.claude/skills/add-session-source/SKILL.md`.
+- Adding a new CLI session source only needs an adapter under `src/atm/sources/`, a `Source` member in `model.py`, and one `HarnessSpec` entry in `src/atm/harnesses.py` — follow `.claude/skills/add-session-source/SKILL.md`.
 - **User-facing strings are Chinese in source and translated via `_()`** (`src/atm/i18n.py`). Wrap every new `print` / `help=` / error message in `_()`, add EN and JA rows to `src/atm/i18n_catalog.py` — `tests/test_i18n.py` fails on a missing translation or a placeholder mismatch. Log messages and `--json` field names are not translated.
 - Anything that modifies the user's global environment (`~/.tmux.conf`, systemd units, `~/.config/atm`) must be:
   marker-delimited / backed up before writing / idempotent / uninstallable / hands off the user's own content.

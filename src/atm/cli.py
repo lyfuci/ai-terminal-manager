@@ -20,6 +20,7 @@ from pathlib import Path
 
 from . import cache as cache_mod
 from . import dispatch as dispatch_mod
+from . import harnesses as harnesses_mod
 from . import index as index_mod
 from . import tmux
 from .dispatch import DispatchError, DispatchTarget, TargetKind
@@ -33,7 +34,7 @@ EXIT_ERROR = 1
 EXIT_CANCELLED = 130
 
 
-LAUNCH_PROGRAMS = ("claude", "codex", "pi", "gemini", "opencode", "agy")
+LAUNCH_PROGRAMS = harnesses_mod.LAUNCH_PROGRAMS
 
 
 _VERBOSE_FLAGS = {"-v": 1, "-vv": 2, "--verbose": 1}
@@ -197,7 +198,9 @@ def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="atm",
         description=(
-            _("AI Terminal Manager — Claude Code / Codex / Pi 的统一会话历史，投到指定 tmux pane")
+            _("AI Terminal Manager — {agents} 的统一会话历史，投到指定 tmux pane").format(
+                agents=harnesses_mod.display_names_label()
+            )
         ),
     )
     from . import __version__
@@ -890,37 +893,22 @@ def _doctor_report() -> dict:
     """体检数据，供文本和 --json 两种输出。字段名与语言无关。"""
     import shutil
 
-    from .sources import agy as agy_src
-    from .sources import claude as claude_src
-    from .sources import codex as codex_src
-    from .sources import gemini as gemini_src
-    from .sources import opencode as opencode_src
-    from .sources import pi as pi_src
-
     config = _config_mod()
     guard = _guard_mod()
 
-    sources = {}
-    for name, mod in (
-        ("claude", claude_src),
-        ("codex", codex_src),
-        ("pi", pi_src),
-        ("gemini", gemini_src),
-        ("opencode", opencode_src),
-        ("agy", agy_src),
-    ):
-        root = mod.default_root() if mod is agy_src else mod.DEFAULT_ROOT
-        sources[name] = {
+    sources: dict[str, dict] = {}
+    for spec in harnesses_mod.HARNESSES:
+        mod = spec.adapter()
+        root = spec.default_root()
+        info: dict[str, object] = {
             "root": str(root),
             "exists": root.is_dir(),
             "files": len(list(mod.discover(root))),
         }
-    legacy = codex_src.LEGACY_INDEX
-    sources["codex"]["legacyIndex"] = {
-        "path": str(legacy),
-        "exists": legacy.exists(),
-        "titles": len(codex_src.load_legacy_titles()),
-    }
+        extra_fn = getattr(mod, "doctor_extra", None)
+        if callable(extra_fn):
+            info.update(extra_fn(root))
+        sources[spec.source.value] = info
 
     clis = {program: shutil.which(program) for program in LAUNCH_PROGRAMS}
 
@@ -1026,12 +1014,13 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
                 v0=name.capitalize(), v1=info["root"], status=status, v2=info["files"]
             )
         )
-    legacy = report["sources"]["codex"]["legacyIndex"]
-    print(
-        _("  Codex 老索引 {v0}: {v1}（{v2} 条标题）").format(
-            v0=legacy["path"], v1=_("有") if legacy["exists"] else _("无"), v2=legacy["titles"]
+    legacy = report["sources"].get("codex", {}).get("legacyIndex")
+    if legacy is not None:
+        print(
+            _("  Codex 老索引 {v0}: {v1}（{v2} 条标题）").format(
+                v0=legacy["path"], v1=_("有") if legacy["exists"] else _("无"), v2=legacy["titles"]
+            )
         )
-    )
 
     print("\n== CLI ==")
     for program, found in report["clis"].items():
