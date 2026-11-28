@@ -1949,7 +1949,13 @@ def _cmd_config(args: argparse.Namespace) -> int:
             path = config.save(cfg)
             print(f"{args.key} = {args.value} → {path}")
             rc = _apply_config_changes(old_cfg, cfg, format_requested=format_requested)
-            if old_cfg == cfg and args.key.startswith("tmux."):
+            if (
+                old_cfg == cfg
+                and args.key.startswith("tmux.")
+                and not _sync_mod().requires_format_confirmation(
+                    old_cfg, cfg, format_requested=format_requested
+                )
+            ):
                 for finding in _tmuxopts_mod().compatibility_findings(cfg):
                     if not finding.blocking:
                         print(_tmuxopts_mod().format_compatibility_note(finding))

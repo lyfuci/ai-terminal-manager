@@ -320,7 +320,7 @@ def test_cli_config_pane_titles_top_warns_non_blocking_and_bottom_is_clean(
     # 重复设同一个值时仍提示警告且不失败
     assert cli.main(["config", "tmux.pane-titles", "top"]) == cli.EXIT_OK
     out_repeat = capsys.readouterr().out
-    assert "tmux/tmux#4715" in out_repeat
+    assert out_repeat.count("[tmux/tmux#4715]") == 1
 
     # 改为 bottom 时不触发 #4715 警告，且实时写入 bottom
     assert cli.main(["config", "tmux.pane-titles", "bottom"]) == cli.EXIT_OK
@@ -328,6 +328,38 @@ def test_cli_config_pane_titles_top_warns_non_blocking_and_bottom_is_clean(
     assert "tmux/tmux#4715" not in out_bottom
     assert state["pane-border-status"] == "bottom"
     assert "set -g pane-border-status bottom" in conf.read_text(encoding="utf-8")
+
+
+def test_cli_config_resetting_unchanged_explicit_extended_keys_format_warns_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    conf = tmp_path / "tmux.conf"
+    conf.write_text("# user\n", encoding="utf-8")
+    monkeypatch.setenv("ATM_CONFIG", str(tmp_path / "config.toml"))
+    config.save(
+        config.Config(
+            keys_conf_path=str(conf),
+            tmux_pane_titles="top",
+            tmux_extended_keys_format="csi-u",
+        )
+    )
+    _fake_server(monkeypatch, version="3.6", ext_keys="on", ext_format="csi-u")
+
+    assert cli.main(["config", "tmux.extended-keys-format", "csi-u"]) == cli.EXIT_OK
+    out = capsys.readouterr().out
+    assert out.count("[tmux/tmux#4715]") == 1
+
+    # 非显式格式（如 auto）重复设同值时仍由兜底分支输出一次兼容警告
+    config.save(
+        config.Config(
+            keys_conf_path=str(conf),
+            tmux_pane_titles="top",
+            tmux_extended_keys_format="auto",
+        )
+    )
+    assert cli.main(["config", "tmux.extended-keys-format", "auto"]) == cli.EXIT_OK
+    out_auto = capsys.readouterr().out
+    assert out_auto.count("[tmux/tmux#4715]") == 1
 
 
 def test_install_surfaces_compat_warnings_and_stays_non_blocking(
