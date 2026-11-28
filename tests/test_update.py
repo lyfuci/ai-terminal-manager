@@ -300,3 +300,28 @@ def test_health_log_path_and_post_upgrade_imports_survive_legacy_source_enum(tmp
         check=False,
     )
     assert proc.returncode == 0, proc.stderr or proc.stdout
+
+
+def test_restore_state_dir_survives_legacy_health_module_without_state_dir() -> None:
+    """复现 0.17.0 -> 0.17.x 原地升级：旧 `atm.health` 已载入且无 `state_dir`，
+    延迟导入新版 `restore.state_dir` 时不得反向导入 `health.state_dir`。"""
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    code = (
+        "import sys, types\n"
+        "fake_health = types.ModuleType('atm.health')\n"
+        "sys.modules['atm.health'] = fake_health\n"
+        "from atm.restore import state_dir\n"
+        "assert state_dir().name == 'atm'\n"
+    )
+    proc = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr or proc.stdout
