@@ -458,9 +458,9 @@ def current_session() -> str | None:
 
 
 def state_dir() -> Path:
-    base = os.environ.get("XDG_STATE_HOME")
-    root = Path(base).expanduser() if base else Path.home() / ".local" / "state"
-    return root / "atm"
+    from .health import state_dir as _state_dir
+
+    return _state_dir()
 
 
 def state_path() -> Path:

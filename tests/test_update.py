@@ -225,3 +225,78 @@ def test_version_flag() -> None:
     with pytest.raises(SystemExit) as exc:
         cli._build_parser().parse_args(["--version"])
     assert exc.value.code == 0
+
+
+def test_cmd_update_computes_watch_hint_before_running_upgrade(monkeypatch, capsys) -> None:
+    """升级替换磁盘代码后旧进程不得再延迟导入模块：_watch_hint 必须在 subprocess.run 之前执行。"""
+    monkeypatch.setattr(
+        update, "detect", lambda: update.InstallInfo(update.Installer.UV_TOOL, update.Origin.INDEX)
+    )
+    monkeypatch.setattr(update, "latest_version", lambda: "9.9.9")
+    import subprocess
+
+    events: list[str] = []
+
+    def fake_hint() -> str:
+        events.append("watch_hint")
+        return "  hint-line"
+
+    class R:
+        returncode = 0
+        stdout = "atm 9.9.9"
+
+    def fake_run(cmd, **k):
+        events.append(f"run:{cmd[0]}")
+        return R()
+
+    monkeypatch.setattr(cli, "_watch_hint", fake_hint)
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    assert cli._cmd_update(argparse.Namespace(check=False, yes=True)) == cli.EXIT_OK
+    assert events[0] == "watch_hint"
+    assert events[1] == "run:uv"
+    assert "hint-line" in capsys.readouterr().out
+
+
+def test_health_log_path_and_post_upgrade_imports_survive_legacy_source_enum(tmp_path) -> None:
+    """复现 0.14.0 -> 0.17.0 原地升级：旧进程 sys.modules['atm.model'].Source 缺少新成员时，
+    加载新版 health / install / config 并调用 health.log_path() 不得触发 harnesses 导入崩溃。"""
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    code = (
+        "import os, sys, types\n"
+        "from enum import StrEnum\n"
+        "class LegacySource(StrEnum):\n"
+        "    CLAUDE = 'claude'\n"
+        "    CODEX = 'codex'\n"
+        "    PI = 'pi'\n"
+        "    GEMINI = 'gemini'\n"
+        "    OPENCODE = 'opencode'\n"
+        "fake_model = types.ModuleType('atm.model')\n"
+        "fake_model.Source = LegacySource\n"
+        "fake_model.IndexStats = fake_model.SessionEntry = fake_model.SessionIndex = object\n"
+        "fake_dispatch = types.ModuleType('atm.dispatch')\n"
+        "fake_dispatch.DEFAULT_MEMORY_HIGH = 'auto'\n"
+        "fake_dispatch.DEFAULT_MEMORY_MAX = 'auto'\n"
+        "fake_dispatch.DEFAULT_MEMORY_SWAP_MAX = '512M'\n"
+        "fake_dispatch.DEFAULT_SLICE = 'atm-ai.slice'\n"
+        "sys.modules['atm.model'] = fake_model\n"
+        "sys.modules['atm.dispatch'] = fake_dispatch\n"
+        "from atm import config, health, install\n"
+        "p = health.log_path()\n"
+        "assert p.name == 'health.jsonl'\n"
+        "assert 'atm.restore' not in sys.modules\n"
+        "assert 'atm.harnesses' not in sys.modules\n"
+        "assert install._has_marker('# >>> atm (ai-terminal-manager) >>>\\n# <<< atm <<<')\n"
+        "assert config.Config().memory_high == 'auto'\n"
+    )
+    proc = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr or proc.stdout

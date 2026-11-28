@@ -512,9 +512,19 @@ class Tracker:
         append_log(self.log, record)
 
 
-def log_path() -> Path:
-    from .restore import state_dir
+def state_dir() -> Path:
+    """atm 运行态目录（`$XDG_STATE_HOME/atm` 或 `~/.local/state/atm`）。
 
+    直接在此实现而非从 `restore` 导入：`atm update` 从旧版本（<= 0.16.0）原地升级到新版后，
+    旧进程末尾的 `_watch_hint()` 会延迟加载新版 `health.py`；若再反向导入 `restore` → `harnesses`，
+    会撞上旧进程 `sys.modules['atm.model'].Source` 缺少新枚举成员而崩溃。
+    """
+    base = os.environ.get("XDG_STATE_HOME")
+    root = Path(base).expanduser() if base else Path.home() / ".local" / "state"
+    return root / "atm"
+
+
+def log_path() -> Path:
     return state_dir() / "health.jsonl"
 
 

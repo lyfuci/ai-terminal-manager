@@ -1716,6 +1716,9 @@ def _cmd_update(args: argparse.Namespace) -> int:
     if not args.yes and not _confirm(_("继续吗？")):
         print(_("已取消。"))
         return EXIT_CANCELLED
+    # 必须在替换磁盘上的安装包之前计算完提示：升级后当前进程内存里仍是旧模块，
+    # 若升级后再做延迟 import（如 health / install / config），会混载新旧版本模块导致崩溃。
+    hint = _watch_hint()
     try:
         result = subprocess.run(command, check=False)
     except FileNotFoundError:
@@ -1759,7 +1762,6 @@ def _cmd_update(args: argparse.Namespace) -> int:
             return EXIT_ERROR
         shown = _installed_version_line()
     print(_("完成：{v0}").format(v0=shown or _("（跑 atm --version 看版本）")))
-    hint = _watch_hint()
     if hint:
         print(hint)
     return EXIT_OK
