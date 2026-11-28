@@ -96,12 +96,14 @@ def _isolate_source_roots(tmp_path: Path, monkeypatch):
     仓库硬规则第 1 条是「会话数据只读、测试只用自己的语料」，这里从根上堵死。
     要用真语料形状的测试自己传 root，不受影响。
     """
-    from atm.sources import agy, claude, codex, gemini, opencode, pi
+    from atm import harnesses
+    from atm.sources import codex
 
     isolated = tmp_path / "no-real-sessions"
-    monkeypatch.delenv("ATM_AGY_DIR", raising=False)
-    for module in (agy, claude, codex, gemini, opencode, pi):
-        monkeypatch.setattr(module, "DEFAULT_ROOT", isolated / module.__name__.rsplit(".", 1)[-1])
+    for spec in harnesses.HARNESSES:
+        if spec.root_env:
+            monkeypatch.delenv(spec.root_env, raising=False)
+        monkeypatch.setattr(spec.adapter(), "DEFAULT_ROOT", isolated / spec.source.value)
     monkeypatch.setattr(codex, "LEGACY_INDEX", isolated / "no-legacy.jsonl")
     return isolated
 

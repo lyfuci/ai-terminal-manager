@@ -821,15 +821,35 @@ def test_gemini_missing_root_and_registry_are_quiet(tmp_path: Path) -> None:
     assert gemini.load_registry(tmp_path / "nope") == {}
 
 
-def test_source_roots_has_a_field_for_every_source() -> None:
-    """加了新来源却忘了给 SourceRoots 开字段 —— 那个源会在测试里去扫真实家目录。"""
-    from dataclasses import fields
-
+def test_source_roots_has_a_field_for_every_source(tmp_path: Path) -> None:
+    """SourceRoots 必须按 Source 统一寻址，并兼容旧的 *_root 具名参数。"""
     from atm.index import SourceRoots
 
-    names = {f.name for f in fields(SourceRoots)}
-    missing = {s.value for s in Source if f"{s.value}_root" not in names}
-    assert not missing, f"SourceRoots 缺字段：{missing}"
+    empty = SourceRoots()
+    for source in Source:
+        assert empty.for_source(source) is None
+
+    mapping = {source: tmp_path / source.value for source in Source}
+    roots = SourceRoots(roots=mapping)
+    for source in Source:
+        assert roots.for_source(source) == mapping[source]
+
+    legacy = SourceRoots(
+        claude_root=tmp_path / "c",
+        codex_root=tmp_path / "x",
+        codex_legacy_index=tmp_path / "legacy.jsonl",
+        pi_root=tmp_path / "p",
+        gemini_root=tmp_path / "g",
+        opencode_root=tmp_path / "o",
+        agy_root=tmp_path / "a",
+    )
+    assert legacy.claude_root == tmp_path / "c"
+    assert legacy.codex_root == tmp_path / "x"
+    assert legacy.codex_legacy_index == tmp_path / "legacy.jsonl"
+    assert legacy.pi_root == tmp_path / "p"
+    assert legacy.gemini_root == tmp_path / "g"
+    assert legacy.opencode_root == tmp_path / "o"
+    assert legacy.agy_root == tmp_path / "a"
 
 
 # ---------------------------------------------------------------- opencode
@@ -1231,3 +1251,22 @@ def test_agy_default_root_honors_atm_agy_dir_env(tmp_path: Path, monkeypatch) ->
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("ATM_AGY_DIR", "~/custom-agy-root")
     assert agy.default_root() == custom
+
+
+def test_opencode_default_root_honors_opencode_data_dir_env(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`OPENCODE_DATA_DIR` 动态覆盖 opencode 根目录，未设时回退 `DEFAULT_ROOT`。"""
+    monkeypatch.delenv("OPENCODE_DATA_DIR", raising=False)
+    assert opencode.default_root() == opencode.DEFAULT_ROOT
+
+    custom = tmp_path / "custom-opencode-root"
+    write_opencode_db(custom, [{"id": _OC_ID, "title": "自定义 opencode 目录"}])
+    monkeypatch.setenv("OPENCODE_DATA_DIR", f"{custom},{tmp_path / 'ignored'}")
+
+    assert opencode.default_root() == custom
+    sessions = opencode.load_sessions()
+    refs = list(opencode.discover(sessions=sessions))
+    assert len(refs) == 1
+    entry = opencode.parse(refs[0], sessions)
+    assert entry is not None and entry.title == "自定义 opencode 目录"

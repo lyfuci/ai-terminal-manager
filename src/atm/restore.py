@@ -42,16 +42,14 @@ from datetime import datetime
 from pathlib import Path, PurePosixPath
 
 from . import config as config_mod
-from . import titles, tmux
+from . import harnesses, titles, tmux
 from .dispatch import RESUME_PROGRAMS, DispatchError, DispatchTarget, MemoryLimit, dispatch
 from .i18n import _
 from .model import SessionEntry, Source
-from .sources import claude as claude_source
-from .sources import pi as pi_source
 from .tmux import Pane
 
-_SHORT_FLAGS = titles.SHORT_RESUME_FLAGS
-_EXTRA_FLAGS = titles.EXTRA_RESUME_FLAGS
+_SHORT_FLAGS = harnesses.SHORT_RESUME_FLAGS
+_EXTRA_FLAGS = harnesses.EXTRA_RESUME_FLAGS
 
 _BOOT_ID = Path("/proc/sys/kernel/random/boot_id")
 _MEMINFO = Path("/proc/meminfo")
@@ -165,8 +163,8 @@ def _session_of(command: str) -> tuple[Source, str, str] | None:
     手敲的也认：短写法 `claude -r my project` → (Source.CLAUDE, "my", "my project")，
     以及 `--resume=<值>`。遇到 `--` 就停：之后是传给程序的位置参数，不是恢复参数。
 
-    恢复参数各家不一样（`--resume` / `resume` / `--session`），统一走 `titles.parse_resume_argv`，
-    这样加了新来源只需改一处。
+    恢复参数各家不一样（`--resume` / `resume` / `--session`），统一走 `titles.parse_resume_argv`
+    （底层消费 `harnesses` 注册表），这样加了新来源这里不用改。
     """
     return titles.parse_resume_argv(command.split())
 
@@ -233,13 +231,12 @@ def latest_raw_name(entry: SessionEntry) -> str | None:
     索引只读头 256KB 和尾部，中间发生的改名它看不见，`raw_name` 可能是过期的旧名字 ——
     两个会话互换过名字时，拿过期名字认身份会恢复错会话（2026-09-15 codex 复核第四轮实测）。
     所以按名字认会话时，同一来源、同一 cwd 的会话都用它整份重扫一遍；
-    没有会话名的来源（codex / gemini / opencode）直接返回 None，不读文件。
+    没有会话名的来源（`supports_rename_rescan=False`）直接返回 None，不读文件。
     """
-    if entry.source is Source.CLAUDE:
-        return claude_source.latest_raw_name(entry.path)
-    if entry.source is Source.PI:
-        return pi_source.latest_raw_name(entry.path)
-    return None
+    spec = harnesses.get_harness(entry.source)
+    if not spec.supports_rename_rescan:
+        return None
+    return spec.adapter().latest_raw_name(entry.path)
 
 
 def resolve(

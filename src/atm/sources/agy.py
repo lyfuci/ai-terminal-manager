@@ -34,7 +34,7 @@ import os
 import re
 import sqlite3
 import urllib.parse
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -186,6 +186,13 @@ def parse(ref: FileRef, sessions: dict[str, dict] | None = None) -> SessionEntry
         size_bytes=ref.size_bytes,
         name=None,
     )
+
+
+def prepare_ingest(
+    root: Path | None = None, roots: object | None = None
+) -> tuple[Iterator[FileRef], Callable[[FileRef], SessionEntry | None]]:
+    sessions = load_sessions(root)
+    return discover(root, sessions), lambda ref: parse(ref, sessions)
 
 
 def _connect(db: Path) -> sqlite3.Connection:

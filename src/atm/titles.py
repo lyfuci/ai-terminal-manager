@@ -18,27 +18,17 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Protocol
 
-from . import health
-from .model import RESUME_PROGRAMS, SOURCE_TAG, UNTITLED, SessionEntry, Source
+from . import harnesses, health
+from .harnesses import EXTRA_RESUME_FLAGS, RESUME_PROGRAMS, SHORT_RESUME_FLAGS, SOURCE_TAG
+from .model import UNTITLED, SessionEntry, Source
 from .sources import agy
 from .text import clean_title, strip_control, truncate_display
 
 _PROC_ROOT = Path("/proc")
 _TITLE_MAX_WIDTH = 60
 
-# 侧栏和标题同步识别的内置 AI CLI 命令名。
-AI_COMMANDS = frozenset({"claude", "codex", "pi", "gemini", "opencode", "agy"})
-
-# 恢复参数的短写法与别名写法（与 restore._session_of 共用）。
-SHORT_RESUME_FLAGS: dict[Source, str] = {
-    Source.CLAUDE: "-r",
-    Source.GEMINI: "-r",
-    Source.OPENCODE: "-s",
-    Source.AGY: "-r",
-}
-EXTRA_RESUME_FLAGS: dict[Source, tuple[str, ...]] = {
-    Source.AGY: ("--resume",),
-}
+# 侧栏和标题同步识别的内置 AI CLI 命令名（来自统一注册表）。
+AI_COMMANDS = harnesses.AI_COMMANDS
 
 _SCRIPT_RUNTIMES = frozenset({"node", "nodejs", "bun", "deno", "python", "python3"})
 _EVAL_FLAGS = frozenset({"-c", "-e", "--eval", "-p", "--print", "--"})

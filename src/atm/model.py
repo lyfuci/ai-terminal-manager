@@ -26,37 +26,16 @@ class Source(StrEnum):
     AGY = "agy"
 
 
-# 列表里那两个字符的来源标记。放在 model 里是因为 cli / tui / sidebar_tui 三处都要用，
-# 而 cli.py 刻意不 import tui（tui 会在 import 时拉 curses）。
-SOURCE_TAG: dict[Source, str] = {
-    Source.CLAUDE: "CC",
-    Source.CODEX: "CX",
-    Source.PI: "PI",
-    Source.GEMINI: "GM",
-    Source.OPENCODE: "OC",
-    Source.AGY: "AG",
-}
+# 列表里的来源标记与恢复命令表真实定义集中在 harnesses；
+# 这里保留兼容导出（延迟解析以避免 model <-> harnesses 循环导入，且不让 cli 拉 curses）。
+def __getattr__(name: str) -> object:
+    if name in ("SOURCE_TAG", "RESUME_PROGRAMS"):
+        from . import harnesses
 
-# 各家 CLI 恢复指定会话的命令与主参数；dispatch / restore / titles 共用这一份。
-RESUME_PROGRAMS: dict[Source, tuple[str, ...]] = {
-    # 实测 `claude --help`：`-r, --resume [value]  Resume a conversation by session ID`
-    Source.CLAUDE: ("claude", "--resume"),
-    # 实测 `codex resume --help`：`Usage: codex resume [OPTIONS] [SESSION_ID] [PROMPT]`
-    Source.CODEX: ("codex", "resume"),
-    # 上游文档 sessions.md：`--session <path|id>  Use a specific session file or partial session ID`
-    # （未在真机验证过，本机没装 pi。）
-    Source.PI: ("pi", "--session"),
-    # 实测 `gemini --help`：`-r, --resume  Resume a previous session.`
-    # 只吃**完整 UUID**（或纯数字序号），且只在会话所属项目的 cwd 下才找得到。
-    # 细节见 sources/gemini.py。
-    Source.GEMINI: ("gemini", "--resume"),
-    # 实测 `opencode --help`：`-s, --session  session id to continue`
-    # （TUI 和 `opencode run` 都认这个参数）
-    Source.OPENCODE: ("opencode", "--session"),
-    # 实测 `agy --help`：`--conversation <id>`（同 `--resume` / `-r`）按 ID 恢复对话；
-    # `-c` / `--continue` 只恢复最近一条，不接 ID
-    Source.AGY: ("agy", "--conversation"),
-}
+        value = getattr(harnesses, name)
+        globals()[name] = value
+        return value
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 @dataclass(frozen=True, slots=True)

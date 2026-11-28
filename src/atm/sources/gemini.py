@@ -37,7 +37,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 from ..jsonl import iter_head_records, read_head_bytes
@@ -145,6 +145,14 @@ def parse(ref: FileRef, registry: dict[str, str] | None = None) -> SessionEntry 
         size_bytes=ref.size_bytes,
         name=None,  # gemini 的 /chat save 标签存在别处，不在会话文件里
     )
+
+
+def prepare_ingest(
+    root: Path | None = None, roots: object | None = None
+) -> tuple[Iterator[FileRef], Callable[[FileRef], SessionEntry | None]]:
+    # 注册表（目录标识 → 项目路径）只读一次，别每个文件都去 parse 一遍 projects.json
+    registry = load_registry(root)
+    return discover(root), lambda ref: parse(ref, registry)
 
 
 def _resolve_cwd(

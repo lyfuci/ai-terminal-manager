@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from . import dispatch as dispatch_mod
-from . import health, sidebar, tmux
+from . import harnesses, health, sidebar, tmux
 from . import index as index_mod
 from .dispatch import DispatchError, DispatchTarget, MemoryLimit
 from .fuzzy import ScoredEntry, rank, score
@@ -215,7 +215,7 @@ class _Sidebar(_Screen):
             ("Enter", _("运行中：换进主格；历史：后台恢复再换进主格")),
             ("^T", _("先挑换进哪格（数字 = prefix+q 显示的编号）")),
             ("^X", _("把选中的格子收进后台窗口 bg，进程继续跑")),
-            ("Tab", _("切来源：全部 → Claude → Codex → Pi → Gemini → opencode → agy")),
+            ("Tab", _("切来源：全部 → {sources}").format(sources=harnesses.tab_cycle_label())),
             ("^R", _("重建索引并刷新格子")),
             ("^U / Esc", _("清空搜索；选格中的 Esc = 取消选格")),
             ("^C", _("退出侧栏（prefix+b 再开）")),
@@ -224,7 +224,9 @@ class _Sidebar(_Screen):
             ("←", _("主格；右侧标窗口名的格子在别的 window（多半是 bg）")),
             (
                 _("粗体"),
-                _("AI 进程（claude / codex / pi / gemini / opencode / agy 及 harness.commands）"),
+                _("AI 进程（{commands} 及 harness.commands）").format(
+                    commands=harnesses.builtin_commands_label()
+                ),
             ),
             ("⚠", _("这一格正被拖慢或卡住：内存 / IO / CPU / 卡D；atm health 看详情和统计")),
         )

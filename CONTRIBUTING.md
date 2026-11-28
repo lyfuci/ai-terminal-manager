@@ -24,14 +24,14 @@ uv run --frozen ruff format .          # 格式化
 
 ## 铁律（不遵守的 PR 会被要求改）
 
-1. **会话数据只读**。atm 解析 `~/.claude/projects/`、`~/.codex/`、`~/.pi/agent/sessions/` 下的文件，这些目录由
+1. **会话数据只读**。atm 解析各内置 CLI 的会话目录（如 `~/.claude/projects/`、`~/.codex/`、`~/.pi/agent/sessions/`、`~/.gemini/`、`~/.local/share/opencode/`），这些目录由
    CLI 自己管理 —— 任何代码路径都不得写入、移动、删除或“整理”它们。测试只能用自建的
    tmp_path fixture，绝不读取贡献者机器上的真实会话数据。
 2. **tmux 只走公开 CLI**。绝不读写 `/tmp/tmux-<uid>/*` 的 unix socket，也绝不解析控制模式
    (`-CC`) 之外的上游私有协议。需要 tmux 的测试用临时 fixture，不用真 server。
-3. **索引层不依赖 tmux**。`src/atm/index.py` 及其下游（model / sources / cache / jsonl）刻意
+3. **索引层不依赖 tmux**。`src/atm/index.py` 及其下游（model / harnesses / sources / cache / jsonl）刻意
    保持可以在 tmux 之外运行，为将来的其他后端留路。别在这里 import `tmux.py`。
-4. **格式假设要防御**。三家 CLI 的 JSONL 是逆向观察出来的，不是公开契约。解析必须容忍
+4. **格式假设要防御**。各 CLI 的会话格式是逆向观察出来的，不是公开契约。解析必须容忍
    未知 type / 缺字段 / 脏行，绝不允许一条坏记录弄挂整个索引。
 
 ## 写测试
@@ -60,7 +60,7 @@ uv run --frozen ruff format .          # 格式化
 
 看看 issue 里的 `good first issue`；或者这些方向永远欢迎：
 
-- 新 CLI 的会话数据源适配（`src/atm/sources/` 加一个适配器，步骤见 `.claude/skills/add-session-source/SKILL.md`）。
+- 新 CLI 的会话数据源适配（在 `src/atm/sources/` 加适配器并在 `src/atm/harnesses.py` 登记，步骤见 `.claude/skills/add-session-source/SKILL.md`）。
 - 现有解析对 CLI 新版本的兼容修复（尤其标题提取，见 `text.py` 的注入包装剥离）。
 - TUI 体验、终端宽度/东亚字符处理（`text.py`）。
 

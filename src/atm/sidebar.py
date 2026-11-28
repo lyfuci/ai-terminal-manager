@@ -18,7 +18,7 @@ from collections.abc import Collection
 from dataclasses import dataclass
 from enum import StrEnum
 
-from . import titles, tmux
+from . import harnesses, tmux
 from .i18n import _
 from .titles import is_ai_command
 from .titles import is_placeholder_title as _is_placeholder_title
@@ -27,7 +27,9 @@ from .tmux import Pane, TmuxError
 SIDEBAR_WIDTH = 32
 PARK_WINDOW = "bg"
 SIDEBAR_TITLE = "atm"
-AI_COMMANDS = titles.AI_COMMANDS
+
+# 侧栏把这些命令的格子排在前面 —— 它们才是「后台 AI 进程」，其余 pane 只是顺带列出。
+AI_COMMANDS = harnesses.AI_COMMANDS
 
 
 class SidebarError(RuntimeError):

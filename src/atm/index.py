@@ -9,14 +9,15 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
+from types import MappingProxyType
 
 from . import cache as cache_mod
+from . import harnesses
 from .cache import CachedEntry, IndexCache
 from .model import FileRef, IndexStats, SessionEntry, SessionIndex, Source
-from .sources import agy, claude, codex, gemini, opencode, pi
 
 log = logging.getLogger(__name__)
 
@@ -55,15 +56,63 @@ def is_noise(entry: SessionEntry) -> bool:
 
 @dataclass(frozen=True, slots=True)
 class SourceRoots:
-    """数据源根目录。测试里可以整组替换掉，不碰真实的 ~/.claude 和 ~/.codex。"""
+    """数据源根目录。测试里可以整组替换掉，不碰真实的会话目录。"""
 
-    claude_root: Path | None = None
-    codex_root: Path | None = None
+    roots: Mapping[Source, Path | None] = field(default_factory=dict)
     codex_legacy_index: Path | None = None
-    pi_root: Path | None = None
-    gemini_root: Path | None = None
-    opencode_root: Path | None = None
-    agy_root: Path | None = None
+
+    def __init__(
+        self,
+        *,
+        roots: Mapping[Source, Path | None] | None = None,
+        codex_legacy_index: Path | None = None,
+        claude_root: Path | None = None,
+        codex_root: Path | None = None,
+        pi_root: Path | None = None,
+        gemini_root: Path | None = None,
+        opencode_root: Path | None = None,
+        agy_root: Path | None = None,
+    ) -> None:
+        merged: dict[Source, Path | None] = dict(roots or {})
+        for source, path in (
+            (Source.CLAUDE, claude_root),
+            (Source.CODEX, codex_root),
+            (Source.PI, pi_root),
+            (Source.GEMINI, gemini_root),
+            (Source.OPENCODE, opencode_root),
+            (Source.AGY, agy_root),
+        ):
+            if path is not None:
+                merged[source] = path
+        object.__setattr__(self, "roots", MappingProxyType(merged))
+        object.__setattr__(self, "codex_legacy_index", codex_legacy_index)
+
+    def for_source(self, source: Source) -> Path | None:
+        return self.roots.get(source)
+
+    @property
+    def claude_root(self) -> Path | None:
+        return self.for_source(Source.CLAUDE)
+
+    @property
+    def codex_root(self) -> Path | None:
+        return self.for_source(Source.CODEX)
+
+    @property
+    def pi_root(self) -> Path | None:
+        return self.for_source(Source.PI)
+
+    @property
+    def gemini_root(self) -> Path | None:
+        return self.for_source(Source.GEMINI)
+
+    @property
+    def opencode_root(self) -> Path | None:
+        return self.for_source(Source.OPENCODE)
+
+    @property
+    def agy_root(self) -> Path | None:
+        return self.for_source(Source.AGY)
 
 
 def build(
@@ -85,10 +134,6 @@ def build(
     # 不表示「可以把别的来源的缓存也扔掉」。
     on_disk = cache_mod.load(cache_path)
     old_cache = on_disk if use_cache else IndexCache.empty()
-
-    legacy_titles = (
-        codex.load_legacy_titles(roots.codex_legacy_index) if Source.CODEX in wanted else {}
-    )
 
     entries: list[SessionEntry] = []
 
@@ -132,29 +177,19 @@ def build(
             entries.append(entry)
             parsed += 1
 
-    if Source.CLAUDE in wanted:
-        ingest(claude.discover(roots.claude_root), claude.parse)
-    if Source.CODEX in wanted:
-        ingest(codex.discover(roots.codex_root), lambda ref: codex.parse(ref, legacy_titles))
-    if Source.PI in wanted:
-        ingest(pi.discover(roots.pi_root), pi.parse)
-    if Source.GEMINI in wanted:
-        # 注册表（目录标识 → 项目路径）只读一次，别每个文件都去 parse 一遍 projects.json
-        registry = gemini.load_registry(roots.gemini_root)
-        ingest(gemini.discover(roots.gemini_root), lambda ref: gemini.parse(ref, registry))
-    if Source.OPENCODE in wanted:
-        # 一个 SQLite 库装所有会话：查一次，discover 和 parse 共用这份结果
-        sessions = opencode.load_sessions(roots.opencode_root)
-        ingest(
-            opencode.discover(roots.opencode_root, sessions),
-            lambda ref: opencode.parse(ref, sessions),
-        )
-    if Source.AGY in wanted:
-        agy_sessions = agy.load_sessions(roots.agy_root)
-        ingest(
-            agy.discover(roots.agy_root, agy_sessions),
-            lambda ref: agy.parse(ref, agy_sessions),
-        )
+    for spec in harnesses.HARNESSES:
+        if spec.source not in wanted:
+            continue
+        mod = spec.adapter()
+        root = roots.for_source(spec.source)
+        if root is None:
+            root = spec.default_root()
+        prepare = getattr(mod, "prepare_ingest", None)
+        if callable(prepare):
+            refs, parse_fn = prepare(root, roots)
+        else:
+            refs, parse_fn = mod.discover(root), mod.parse
+        ingest(refs, parse_fn)
 
     # 内容没变就别写盘。热路径下 100% 命中是常态，无脑重写会白白产生
     # 140KB 写入 + 一次 fsync —— 在 WSL 上这些字节最终要落到宿主的虚拟磁盘。
@@ -185,27 +220,7 @@ def _cached_source(path: str, cached: CachedEntry) -> Source | None:
     """一条缓存记录属于哪个来源。负结果没有 entry，只能靠路径判断。"""
     if cached.entry is not None:
         return cached.entry.source
-    if "/.codex/" in path:
-        return Source.CODEX
-    if "/.pi/" in path:
-        return Source.PI
-    # ⚠️ agy 默认在 ~/.gemini/antigravity-cli/...，必须在检查 /.gemini/ 之前先判，
-    # 否则 --source gemini 会把 agy 的负结果缓存误判成 GEMINI 抹掉；
-    # 同时识别自定义 ATM_AGY_DIR 下的 `<custom>/conversation_summaries.db#<id>`。
-    if (
-        "/.gemini/antigravity-cli/" in path
-        or "/antigravity-cli/" in path
-        or f"/{agy.DB_NAME}#" in path
-        or path.startswith(f"{agy.DB_NAME}#")
-    ):
-        return Source.AGY
-    if "/.gemini/" in path:
-        return Source.GEMINI
-    if "/opencode/" in path or f"/{opencode.DB_NAME}#" in path:
-        return Source.OPENCODE
-    if "/.claude/" in path:
-        return Source.CLAUDE
-    return None
+    return harnesses.source_from_cache_path(path)
 
 
 def _dedupe(entries: list[SessionEntry]) -> list[SessionEntry]:

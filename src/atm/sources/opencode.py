@@ -29,7 +29,7 @@ import json
 import os
 import re
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 from ..model import UNTITLED, FileRef, SessionEntry, Source
@@ -47,15 +47,18 @@ _MAX_PARTS_SCANNED = 8
 _BUSY_TIMEOUT_MS = 500
 
 
+DEFAULT_ROOT = Path.home() / ".local" / "share" / "opencode"
+
+
 def default_root() -> Path:
-    """`OPENCODE_DATA_DIR` 优先。上游允许逗号分隔多个目录，这里只认第一个。"""
+    """`OPENCODE_DATA_DIR` 优先；未设时回退到 `DEFAULT_ROOT`。
+
+    上游允许逗号分隔多个目录，这里只认第一个。
+    """
     override = os.environ.get("OPENCODE_DATA_DIR", "").split(",")[0].strip()
     if override:
         return Path(override).expanduser()
-    return Path.home() / ".local" / "share" / "opencode"
-
-
-DEFAULT_ROOT = default_root()
+    return DEFAULT_ROOT
 
 
 def load_sessions(root: Path | None = None) -> dict[str, dict]:
@@ -63,7 +66,7 @@ def load_sessions(root: Path | None = None) -> dict[str, dict]:
 
     体积单独一条聚合查询算出来 —— atm 要靠它警告「这条会话大到 resume 会卡」。
     """
-    db = (root or DEFAULT_ROOT) / DB_NAME
+    db = (root or default_root()) / DB_NAME
     if not db.is_file():
         return {}
     try:
@@ -97,7 +100,7 @@ def discover(
     root: Path | None = None, sessions: dict[str, dict] | None = None
 ) -> Iterator[FileRef]:
     """每条会话一个合成 FileRef。路径是 `<db>#<session_id>`，不能 stat。"""
-    base = root or DEFAULT_ROOT
+    base = root or default_root()
     db = base / DB_NAME
     for session_id, session in (sessions if sessions is not None else load_sessions(base)).items():
         updated_ms = _as_int(session.get("time_updated")) or _as_int(session.get("time_created"))
@@ -138,6 +141,14 @@ def parse(ref: FileRef, sessions: dict[str, dict] | None = None) -> SessionEntry
         size_bytes=ref.size_bytes,
         name=None,  # opencode 的 --title 也写进 title 列，和自动标题分不开
     )
+
+
+def prepare_ingest(
+    root: Path | None = None, roots: object | None = None
+) -> tuple[Iterator[FileRef], Callable[[FileRef], SessionEntry | None]]:
+    # 一个 SQLite 库装所有会话：查一次，discover 和 parse 共用这份结果
+    sessions = load_sessions(root)
+    return discover(root, sessions), lambda ref: parse(ref, sessions)
 
 
 def _first_user_text(db: Path, session_id: str) -> str:
