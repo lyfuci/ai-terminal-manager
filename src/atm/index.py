@@ -182,6 +182,8 @@ def build(
             continue
         mod = spec.adapter()
         root = roots.for_source(spec.source)
+        if root is None:
+            root = spec.default_root()
         prepare = getattr(mod, "prepare_ingest", None)
         if callable(prepare):
             refs, parse_fn = prepare(root, roots)

@@ -41,7 +41,7 @@ def parse(ref: FileRef) -> SessionEntry | None: ...
 ```
 
 Optional adapter hooks recognized automatically by `index.py`, `restore.py`, `cli.py`, and `harnesses.py`:
-- `default_root() -> Path`: dynamic root resolver (e.g., honoring an env override before falling back to `DEFAULT_ROOT`).
+- `default_root() -> Path`: optional custom root resolver; for a simple single-env-var override, setting `root_env` on `HarnessSpec` suffices for both `index.build()` and `atm doctor` (implement `default_root()` only for custom parsing such as comma-separated env values or direct `discover(None)` calls).
 - `prepare_ingest(root: Path | None = None, roots: object | None = None) -> tuple[Iterator[FileRef], Callable[[FileRef], SessionEntry | None]]`: preloads per-build shared state (legacy index, project registry, or SQLite session map) once per index build.
 - `latest_raw_name(path: str) -> str | None`: full-file rescan of the latest user-assigned name (pair with `supports_rename_rescan=True` on `HarnessSpec`).
 - `doctor_extra(root: Path | None = None) -> dict[str, Any]`: extra per-source fields merged into `atm doctor --json`.

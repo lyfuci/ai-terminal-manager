@@ -6,8 +6,10 @@ import ast
 import subprocess
 import sys
 import tomllib
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 
@@ -25,7 +27,7 @@ from atm import (
     tui,
 )
 from atm.cache import CachedEntry
-from atm.model import SessionEntry, Source
+from atm.model import FileRef, SessionEntry, Source
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC_ATM = ROOT / "src" / "atm"
@@ -116,6 +118,107 @@ def test_doctor_report_covers_all_registered_sources_and_clis(
     assert "legacyIndex" in report["sources"]["codex"]
     for spec in harnesses.HARNESSES:
         assert report["sources"][spec.source.value]["root"] == str(spec.default_root())
+
+
+def test_root_env_without_adapter_default_root_consistent_across_index_and_doctor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """只配 `HarnessSpec.root_env`、适配器不重复实现 `default_root()` 时，
+    `index.build()` 与 `cli._doctor_report()` 必须解析到同一目录，且显式 `SourceRoots` 仍优先。
+    """
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "xdg-cache"))
+
+    default_dir = tmp_path / "default-root"
+    env_dir = tmp_path / "env-root"
+    explicit_dir = tmp_path / "explicit-root"
+    for directory, session_id in (
+        (default_dir, "from-default"),
+        (env_dir, "from-env"),
+        (explicit_dir, "from-explicit"),
+    ):
+        directory.mkdir(parents=True)
+        (directory / f"{session_id}.jsonl").write_text('{"ok": true}\n', encoding="utf-8")
+
+    seen_discover_roots: list[Path | None] = []
+    seen_prepare_roots: list[Path | None] = []
+
+    fake_mod_name = "atm.sources._fake_root_env"
+    fake_mod = ModuleType(fake_mod_name)
+    fake_mod.DEFAULT_ROOT = default_dir  # type: ignore[attr-defined]
+
+    def discover(root: Path | None = None):
+        seen_discover_roots.append(root)
+        base = root or default_dir
+        if not base.is_dir():
+            return
+        for path in sorted(base.glob("*.jsonl")):
+            ref = FileRef.from_path(path)
+            if ref is not None:
+                yield ref
+
+    def parse(ref: FileRef) -> SessionEntry:
+        return replace(
+            _make_entry(Source.PI, path=ref.path, title=Path(ref.path).stem),
+            id=Path(ref.path).stem,
+        )
+
+    fake_mod.discover = discover  # type: ignore[attr-defined]
+    fake_mod.parse = parse  # type: ignore[attr-defined]
+    assert not hasattr(fake_mod, "default_root")
+
+    base_spec = harnesses.get_harness(Source.PI)
+    fake_spec = replace(
+        base_spec,
+        module_name=fake_mod_name,
+        root_env="ATM_FAKE_ROOT_ENV_DIR",
+    )
+    monkeypatch.setitem(sys.modules, fake_mod_name, fake_mod)
+    monkeypatch.setattr(
+        harnesses,
+        "HARNESSES",
+        tuple(fake_spec if s.source is Source.PI else s for s in harnesses.HARNESSES),
+    )
+
+    monkeypatch.setenv("ATM_FAKE_ROOT_ENV_DIR", str(env_dir))
+    built_env = index.build(cache_path=tmp_path / "cache-env.json")
+    assert [e.id for e in built_env.entries] == ["from-env"]
+    assert seen_discover_roots[-1] == env_dir
+
+    report_env = cli._doctor_report()
+    assert report_env["sources"]["pi"]["root"] == str(env_dir)
+    assert report_env["sources"]["pi"]["exists"] is True
+    assert report_env["sources"]["pi"]["files"] == 1
+    assert report_env["index"]["perSource"]["pi"] == 1
+
+    # 空白或未设置环境变量时，两边同时回退到 adapter.DEFAULT_ROOT
+    monkeypatch.setenv("ATM_FAKE_ROOT_ENV_DIR", "   ")
+    built_default = index.build(cache_path=tmp_path / "cache-default.json")
+    assert [e.id for e in built_default.entries] == ["from-default"]
+    assert seen_discover_roots[-1] == default_dir
+
+    report_default = cli._doctor_report()
+    assert report_default["sources"]["pi"]["root"] == str(default_dir)
+    assert report_default["sources"]["pi"]["files"] == 1
+    assert report_default["index"]["perSource"]["pi"] == 1
+
+    # 带 prepare_ingest 钩子时同样收到解析后的 root_env，且显式 SourceRoots 优先级更高
+    def prepare_ingest(root: Path | None = None, roots: object | None = None):
+        seen_prepare_roots.append(root)
+        return discover(root), parse
+
+    fake_mod.prepare_ingest = prepare_ingest  # type: ignore[attr-defined]
+    monkeypatch.setenv("ATM_FAKE_ROOT_ENV_DIR", str(env_dir))
+    built_prepare = index.build(cache_path=tmp_path / "cache-prepare.json")
+    assert [e.id for e in built_prepare.entries] == ["from-env"]
+    assert seen_prepare_roots == [env_dir]
+
+    built_explicit = index.build(
+        roots=index.SourceRoots(pi_root=explicit_dir),
+        cache_path=tmp_path / "cache-explicit.json",
+    )
+    assert [e.id for e in built_explicit.entries] == ["from-explicit"]
+    assert seen_prepare_roots[-1] == explicit_dir
 
 
 # ---------------------------------------------------------------- 缓存路径归属
