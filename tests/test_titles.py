@@ -194,6 +194,27 @@ def test_cmdline_session_ref_recognizes_builtin_clis_and_node_wrappers(tmp_path:
     proc.add(31, 10, comm="agy", argv=["agy", "-r", "agy-789"])
     assert titles.cmdline_session_ref((10, 31), proc_root=proc.root) == (Source.AGY, "agy-789")
 
+    proc.add(32, 10, comm="grok", argv=["grok", "--resume", "gb-1"])
+    assert titles.cmdline_session_ref((10, 32), proc_root=proc.root) == (Source.GROK, "gb-1")
+
+    proc.add(33, 10, comm="mcode", argv=["mcode", "--session", "mc-2"])
+    assert titles.cmdline_session_ref((10, 33), proc_root=proc.root) == (Source.MCODE, "mc-2")
+
+    proc.add(34, 10, comm="kimi", argv=["kimi", "--session", "km-3"])
+    assert titles.cmdline_session_ref((10, 34), proc_root=proc.root) == (Source.KIMI, "km-3")
+
+    proc.add(35, 10, comm="omp", argv=["omp", "-r", "om-4"])
+    assert titles.cmdline_session_ref((10, 35), proc_root=proc.root) == (Source.OMP, "om-4")
+
+    proc.add(36, 10, comm="omp", argv=["omp", "--session", "om-5"])
+    assert titles.cmdline_session_ref((10, 36), proc_root=proc.root) == (Source.OMP, "om-5")
+
+    proc.add(37, 10, comm="copilot", argv=["copilot", "--resume=cp-6"])
+    assert titles.cmdline_session_ref((10, 37), proc_root=proc.root) == (Source.COPILOT, "cp-6")
+
+    proc.add(38, 10, comm="codebuddy", argv=["codebuddy", "--resume", "cb-7"])
+    assert titles.cmdline_session_ref((10, 38), proc_root=proc.root) == (Source.CODEBUDDY, "cb-7")
+
     # node -e 里包含关键字不应误判
     proc.add(41, 10, comm="node", argv=["node", "-e", "claude --resume fake"])
     assert titles.cmdline_session_ref((10, 41), proc_root=proc.root) is None

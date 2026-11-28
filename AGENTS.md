@@ -1,6 +1,6 @@
 # AGENTS.md — for any agent working in this repo (Claude Code / Codex / Pi / humans)
 
-One line: **atm is a tmux session manager for AI CLIs** — it merges Claude Code / Codex / Pi / Gemini / opencode / Antigravity (`agy`) history into one
+One line: **atm is a tmux session manager for AI CLIs** — it merges Claude Code / Codex / Pi / Gemini / opencode / Antigravity (`agy`) / Grok Build / MiniMax Code (`mcode`) / Kimi Code / Oh My Pi (`omp`) / Copilot CLI / CodeBuddy history into one
 list and drops a session into a chosen pane, plus a persistent sidebar to swap between running panes. No GUI, no layout
 sync, no tmux private protocol. Positioning and trade-offs: `README.md`.
 
@@ -10,7 +10,7 @@ sync, no tmux private protocol. Positioning and trade-offs: `README.md`.
 src/atm/            product code (src layout, zero runtime deps, Python >= 3.11)
   harnesses.py      centralized built-in AI CLI registry (HarnessSpec + derived views, lazy adapter loading; MUST NOT import tmux.py)
   sources/          one adapter per CLI: discover() -> Iterator[FileRef], parse(ref) -> SessionEntry | None
-                    opencode and agy use SQLite: they synthesise `<db>#<session_id>` FileRefs, connections are mode=ro
+                    opencode, agy, and mcode use SQLite: they synthesise `<db>#<session_id>` FileRefs, connections are mode=ro
   index.py          aggregation + cache; MUST NOT import tmux.py (keeps the door open for other backends)
   titles.py         live AI pane title resolver (/proc + session metadata); MUST NOT import tmux.py
   dispatch.py       resume command construction + cgroup memory gate (auto-sized) + dispatch into a pane;
@@ -23,7 +23,7 @@ src/atm/            product code (src layout, zero runtime deps, Python >= 3.11)
                     still take effect there
   tmuxopts.py       ~/.tmux.conf common-options block (atm config tmux.*)
   conflicts.py      finds lines OUTSIDE atm's blocks that set the same options; atm reports, never edits them
-  config.py         ~/.config/atm/config.toml: every tunable VALUE (memory.*, keys.*, tmux.*, restore.*, harness.*); `atm claude|codex|pi|gemini|opencode|agy|<custom>`
+  config.py         ~/.config/atm/config.toml: every tunable VALUE (memory.*, keys.*, tmux.*, restore.*, harness.*); `atm <builtin|custom>`
   sync.py           after a config save: rewrite the affected block / unit and apply live. install = ACTIONS only
 tests/              pytest; tmp_path fixtures ONLY — never read real session data
 docs/usage*.md      usage (en/cn/ja); docs/reference.md (Chinese) full options, measured numbers, JSONL formats
@@ -45,7 +45,8 @@ uv build                               # wheel + sdist; sdist excludes research/
 ## Hard rules (violations get sent back)
 
 1. **Session data is read-only.** `~/.claude/projects/`, `~/.codex/`, `~/.pi/agent/sessions/`, `~/.gemini/tmp/`,
-   `~/.gemini/antigravity-cli/`, `~/.local/share/opencode/opencode.db` belong to the CLIs.
+   `~/.gemini/antigravity-cli/`, `~/.local/share/opencode/opencode.db`, `~/.grok/`, `~/.minimax/`, `~/.kimi-code/`,
+   `~/.omp/`, `~/.copilot/session-state/`, `~/.codebuddy/projects/` belong to the CLIs.
    No code path may write, move, delete or "tidy" them. Tests use their own fixtures.
 2. **tmux through the public CLI only.** Never read or write `/tmp/tmux-<uid>/*` sockets; never parse anything but
    the documented control-mode (`-CC`) text protocol.

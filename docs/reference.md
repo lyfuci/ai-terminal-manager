@@ -1,6 +1,6 @@
 # atm — AI Terminal Manager
 
-把 **Claude Code、Codex、Pi、Gemini CLI、opencode 和 Antigravity CLI (`agy`) 的历史会话**合成一份统一列表，选一条，**投递到你指定的 tmux pane**。
+把 **Claude Code、Codex、Pi、Gemini CLI、opencode、Antigravity CLI (`agy`)、Grok Build、MiniMax Code (`mcode`)、Kimi Code、Oh My Pi (`omp`)、GitHub Copilot CLI 与 CodeBuddy CLI 的历史会话**合成一份统一列表，选一条，**投递到你指定的 tmux pane**。
 
 ```
 prefix + a  →  浮层里搜  →  Enter  →  选目标格子  →  会话在那个格子里恢复
@@ -221,7 +221,7 @@ atm park                     # 把当前格子收进后台窗口 bg
 atm uninstall                # 干净移除
 
 atm list -n 20               # 列最近 20 条
-atm list --source codex      # 只看 Codex（还有 claude / pi / gemini / opencode / agy）
+atm list --source codex      # 只看 Codex（还有 claude / pi / gemini / opencode / agy / grok / mcode / kimi / omp / copilot / codebuddy）
 atm list --json              # 结构化输出，喂给别的脚本
 
 atm resume <id前缀>          # 不进 TUI，按 id 直接投
@@ -232,7 +232,7 @@ atm doctor                   # 体检
 ```
 
 选择器里：`↑↓` / `Ctrl-N` `Ctrl-P` 移动，直接打字模糊搜索，
-`Tab` 在 全部 / Claude / Codex / Pi / Gemini / opencode / agy 之间循环，`Enter` 选中，`Esc` 取消。
+`Tab` 在 全部 / Claude / Codex / Pi / Gemini / opencode / agy / Grok / MCode / Kimi / OMP / Copilot / CodeBuddy 之间循环，`Enter` 选中，`Esc` 取消。
 `F1` / `?`（搜索框为空时）弹出完整键位表 —— 选会话、选目标、侧栏、`atm config` 四个界面都有，任意键关闭。
 
 **不在 tmux 里也能用** —— 这时 `pick` 自动退化成打印命令：
@@ -483,7 +483,7 @@ atm config --reset                # 全部默认
 | `[memory]` | `slice-high` / `slice-max`（默认 `auto` = 物理内存 50% / 65%，或写死 `24G`） | atm 写的 `atm-ai.slice` 按新数重写 + `daemon-reload`；你自己写的单元不动 |
 | `[keys]` | `conf-path`（空串 = ~/.tmux.conf）/ `pick`（默认 a）/ `sidebar`（默认 b）/ `popup-width`（80%）/ `popup-height`（70%） | 键位块已装的话重写 + 对运行中的 server 重绑，成功后才解绑旧键；没装就提示先 `atm install` |
 | `[tmux]` | `mouse` / `focus-events` / `history-limit`（0 = 不写）/ `base-index`（0 或 1）/ `renumber-windows` / `pane-titles`（默认关：设 `pane-border-status top` 与优先 `@atm_title` 回退 `pane_title` 的 `pane-border-format`，并在开启时立即同步一次活格子标题）/ `extended-keys`（默认开，需终端支持）/ `extended-keys-format`（默认 `auto`：3.5+ 且探测成功用 `csi-u`，否则不写；空串不接管；显式 `xterm` / `csi-u` 须运行中的 server 版本 3.5+ 且能力探测成功） | 写进 `~/.tmux.conf` **最前面**的独立 marker 块（你后面写的任何一行都能盖掉它）+ 开启的选项对运行中的 server `set -g`；关闭只撤文件设置，运行中的值不动，变更对新 server 生效。全关时整块删掉 |
-| `[harness]` | `commands`（默认空串，逗号分隔的可执行文件名，如 `cursor-agent,copilot`；环境变量 `ATM_HARNESS_COMMANDS`） | 允许 `atm <命令> [参数...]` 进同一套 cgroup 内存闸门、在侧栏与 `atm health` 中识别为 AI 进程、并在 `atm doctor` 与 shell 补全里体现；保存前严格校验 ASCII 命令名、去重保序，并拒绝 `atm` 内置子命令名 |
+| `[harness]` | `commands`（默认空串，逗号分隔的可执行文件名，如 `cursor-agent,aider`；环境变量 `ATM_HARNESS_COMMANDS`） | 允许 `atm <命令> [参数...]` 进同一套 cgroup 内存闸门、在侧栏与 `atm health` 中识别为 AI 进程、并在 `atm doctor` 与 shell 补全里体现；保存前严格校验 ASCII 命令名、去重保序，并拒绝 `atm` 内置子命令名 |
 
 `[tmux]` 除组合键外默认全部「不写」：开了才写 `set -g mouse on`，关了也不写 `off`。组合键 2026-10-18 起默认开（Pi / Claude Code 的 Shift+Enter 需要），所以 `atm install` 会写一个只有 `set -g extended-keys on`（3.5+ 再加 `csi-u` 格式）的块。
 `atm uninstall` 一起删键位块、持久化块、tmux 选项块和 atm 写的 slice。
@@ -757,6 +757,55 @@ scope   current = 2633M      ← 比软上限高出 600M，一直下不来
   `/.gemini/antigravity-cli/` 与 `/conversation_summaries.db#`，否则 `--source gemini` 会误删 `agy` 缓存
 - 恢复：`agy --conversation <id>`（实测 `--resume <id>` 与 `-r <id>` 为同义别名，`atm restore` 均识别；`-c` / `--continue` 只恢复最近一条，不接受会话 ID）。`dispatch` 投递 `agy` 时会补设初始 pane 标题 `AG · <标题>`（失败静默跳过），侧栏也会把默认宿主机名标题回退为 `agy  <目录名>`
 
+**Grok Build (`grok`)** `~/.grok/{sessions,archived_sessions}/**/summary.json`（来源标记 `GB`）
+
+> ⚠️ **依据 CC Switch 逆向整理的 schema 与上游 CLI 文档编写，未经安装有 `grok` 的真机语料验证。**
+
+- 递归扫描 `sessions/` 与 `archived_sessions/` 下的 `summary.json`（同级 `chat_history.jsonl` 参与 mtime 与体积计算）
+- 字段：`info.id`、`info.cwd`、`generated_title` → `session_summary`、`last_active_at` → `updated_at` → `created_at`
+- 恢复：`grok --resume <id>`
+
+**MiniMax Code (`mcode`)** `~/.minimax/v2/sqlite/runtime-state.sqlite`（SQLite，来源标记 `MC`，依次支持 `MINIMAX_DATA_DIR` / `MAVIS_DATA_DIR`）
+
+> ⚠️ **依据 CC Switch 逆向整理的 SQLite 结构与上游 CLI 文档编写，未经安装有 `mcode` 的真机语料验证。**
+
+- 以 `file:<db>?mode=ro` 只读查询 `local_runtime_sessions`，过滤 `visibility <> 'hidden'`、`archived = 0`、`parent_session_id IS NULL` 以及 `session_kind NOT IN ('peek', 'channel', 'cron')`
+- 同样使用 `<db>#<session_id>` 合成 `FileRef` 与 `updated_at_ms` 缓存指纹，体积从消息表聚合（表缺失时静默降级为 0）
+- 恢复：`mcode --session <id>`
+
+**Kimi Code (`kimi`)** `~/.kimi-code/sessions/<workspace>/<session_id>/`（来源标记 `KM`，可用 `KIMI_CODE_HOME` 覆盖）
+
+> ⚠️ **依据 CC Switch 逆向整理的会话布局与上游 CLI 文档编写，未经安装有 `kimi` 的真机语料验证。**
+
+- 扫描 `sessions/*/*` 两层目录，要求主代理 `agents/main/wire.jsonl` 与状态文件（`state.json` 或 `session-meta/state.json`）均存在
+- 跳过 `archived == true` 或 `custom.session_kind == "child"`；标题取 `title` → `lastPrompt`，cwd 取 `cwd` → `workDir` → `custom.cwd`
+- 恢复：`kimi --session <id>`
+
+**Oh My Pi (`omp`)** `~/.omp/agent/sessions/<project>/*.jsonl`（来源标记 `OM`，复用 Pi schema v3）
+
+> ⚠️ **依据 can1357/oh-my-pi 上游文档与 CC Switch 逆向整理的格式编写，未经安装有 `omp` 的真机语料验证。**
+
+- 支持 `PI_CODING_AGENT_SESSION_DIR`（绝对路径平铺扫描，相对路径拒绝全局扫描且绝不回退默认目录）、`OMP_PROFILE` / `PI_PROFILE`、`PI_CONFIG_DIR`、`PI_CODING_AGENT_DIR` 与 `$XDG_DATA_HOME/omp`
+- 除 `session_info` 改名外，额外识别首行定宽标题槽 `{"type":"title","title":...}` 与旧版 `session.title`；`latest_raw_name` 整文件扫描同样覆盖这三者
+- 只扫一层 `*/*.jsonl`，跳过同名产物目录里的子代理会话
+- 恢复：`omp --resume <id>`（短写法 `-r`，别名 `--session`）
+
+**GitHub Copilot CLI (`copilot`)** `~/.copilot/session-state/<id>/events.jsonl`（来源标记 `CP`，设置 `COPILOT_HOME` 时读 `<COPILOT_HOME>/session-state`）
+
+> ⚠️ **依据 CC Switch 逆向整理的会话布局与上游 CLI 文档编写，未经安装有 `copilot` 的真机语料验证。**
+
+- 同级可选 `workspace.yaml` 存 `id` / `cwd` / `name` / `summary` / `created_at` / `updated_at`（纯标准库解析扁平键值行，零外部依赖）
+- 缺失时回退 `events.jsonl` 头部 `session.start` 与首条主代理 `user.message`（跳过带 `parentToolCallId` 的子代理消息），尾部取最新 `timestamp`
+- 恢复：`copilot --resume <id>`（`atm restore` 与标题同步同时兼容 `--resume=<id>`）
+
+**CodeBuddy CLI (`codebuddy`)** `~/.codebuddy/projects/<project>/<sessionId>.jsonl`（来源标记 `CB`，设置 `CODEBUDDY_CONFIG_DIR` 时读 `<dir>/projects`）
+
+> ⚠️ **依据 CC Switch 逆向整理的会话布局与上游 CLI 文档编写，未经安装有 `codebuddy` 的真机语料验证。**
+
+- 只扫 `<project>/<sessionId>.jsonl` 一层，排除同名子目录下的 `tool-results/` 等衍生文件
+- 标题优先尾部/头部最新 `type:"ai-title"`（`aiTitle`），其次首条非 `providerData.isMeta` 的用户 `message`，队友会话无用户消息时回退首条 `assistant` 消息；无对话内容的纯元信息文件跳过
+- 恢复：`codebuddy --resume <id>`
+
 **所有会话文件一律只读。** 不原地改、不整理、不删。
 
 ## 安全
@@ -784,7 +833,13 @@ src/atm/
 │   ├── pi.py       # ~/.pi/agent/sessions 适配器
 │   ├── gemini.py   # ~/.gemini/tmp/*/chats 适配器
 │   ├── opencode.py # ~/.local/share/opencode/opencode.db 适配器
-│   └── agy.py      # ~/.gemini/antigravity-cli/conversation_summaries.db 适配器
+│   ├── agy.py      # ~/.gemini/antigravity-cli/conversation_summaries.db 适配器
+│   ├── grok.py     # ~/.grok/{sessions,archived_sessions}/**/summary.json 适配器
+│   ├── mcode.py    # ~/.minimax/v2/sqlite/runtime-state.sqlite 适配器
+│   ├── kimi.py     # ~/.kimi-code/sessions/<ws>/<id> 适配器
+│   ├── omp.py      # ~/.omp/agent/sessions 适配器（复用 pi.py 解析工具）
+│   ├── copilot.py  # ~/.copilot/session-state/<id> 适配器（stdlib 扁平 YAML）
+│   └── codebuddy.py # ~/.codebuddy/projects/<proj>/<id>.jsonl 适配器
 ├── cache.py        # (mtime_ns, size) 指纹缓存，原子写
 ├── index.py        # 统一索引 —— 不 import tmux，可整块搬走
 ├── titles.py       # AI 格子实时标题解析（/proc + 会话元数据）—— 不 import tmux

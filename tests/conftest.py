@@ -86,6 +86,36 @@ def agy_root(tmp_path: Path) -> Path:
     return tmp_path / "gemini" / "antigravity-cli"
 
 
+@pytest.fixture
+def grok_root(tmp_path: Path) -> Path:
+    return tmp_path / "grok"
+
+
+@pytest.fixture
+def mcode_root(tmp_path: Path) -> Path:
+    return tmp_path / "minimax"
+
+
+@pytest.fixture
+def kimi_root(tmp_path: Path) -> Path:
+    return tmp_path / "kimi-code"
+
+
+@pytest.fixture
+def omp_root(tmp_path: Path) -> Path:
+    return tmp_path / "omp" / "agent" / "sessions"
+
+
+@pytest.fixture
+def copilot_root(tmp_path: Path) -> Path:
+    return tmp_path / "copilot" / "session-state"
+
+
+@pytest.fixture
+def codebuddy_root(tmp_path: Path) -> Path:
+    return tmp_path / "codebuddy" / "projects"
+
+
 @pytest.fixture(autouse=True)
 def _isolate_source_roots(tmp_path: Path, monkeypatch):
     """把所有数据源的 DEFAULT_ROOT 指到一个不存在的临时目录。
@@ -103,6 +133,8 @@ def _isolate_source_roots(tmp_path: Path, monkeypatch):
     for spec in harnesses.HARNESSES:
         if spec.root_env:
             monkeypatch.delenv(spec.root_env, raising=False)
+        for env_var in spec.extra_root_envs:
+            monkeypatch.delenv(env_var, raising=False)
         monkeypatch.setattr(spec.adapter(), "DEFAULT_ROOT", isolated / spec.source.value)
     monkeypatch.setattr(codex, "LEGACY_INDEX", isolated / "no-legacy.jsonl")
     return isolated
@@ -239,6 +271,76 @@ def write_agy_db(
             root / "brain" / conv_id / ".system_generated" / "logs" / "transcript.jsonl",
             records,
         )
+    return db
+
+
+def write_mcode_db(
+    root: Path,
+    sessions: list[dict],
+    message_rows: list[dict] | None = None,
+) -> Path:
+    """造一个 MiniMax Code (`mcode`) 形状的 `v2/sqlite/runtime-state.sqlite`。"""
+    import sqlite3
+
+    db = root / "v2" / "sqlite" / "runtime-state.sqlite"
+    db.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(db)
+    conn.executescript(
+        "CREATE TABLE local_runtime_sessions ("
+        " session_id TEXT PRIMARY KEY,"
+        " title TEXT,"
+        " workspace_dir TEXT,"
+        " created_at_ms INTEGER,"
+        " updated_at_ms INTEGER,"
+        " visibility TEXT,"
+        " parent_session_id TEXT,"
+        " session_kind TEXT,"
+        " archived INTEGER"
+        ");"
+        "CREATE TABLE local_runtime_message_rows ("
+        " id INTEGER PRIMARY KEY,"
+        " session_id TEXT,"
+        " role TEXT,"
+        " data_json TEXT,"
+        " created_at_ms INTEGER"
+        ");"
+    )
+    for s in sessions:
+        conn.execute(
+            "INSERT INTO local_runtime_sessions ("
+            " session_id, title, workspace_dir, created_at_ms, updated_at_ms,"
+            " visibility, parent_session_id, session_kind, archived"
+            ") VALUES ("
+            " :session_id, :title, :workspace_dir, :created_at_ms, :updated_at_ms,"
+            " :visibility, :parent_session_id, :session_kind, :archived"
+            ")",
+            {
+                "title": "MiniMax 会话",
+                "workspace_dir": "/home/user/mcode-demo",
+                "created_at_ms": 1791900000000,
+                "updated_at_ms": 1791900005000,
+                "visibility": "visible",
+                "parent_session_id": None,
+                "session_kind": "conversation",
+                "archived": 0,
+                **s,
+            },
+        )
+    for idx, row in enumerate(message_rows or [], start=1):
+        conn.execute(
+            "INSERT INTO local_runtime_message_rows"
+            " (id, session_id, role, data_json, created_at_ms)"
+            " VALUES (?, ?, ?, ?, ?)",
+            (
+                idx,
+                row["session_id"],
+                row.get("role", "user"),
+                row.get("data_json", '{"msg_content":"hello"}'),
+                row.get("created_at_ms", 1791900001000),
+            ),
+        )
+    conn.commit()
+    conn.close()
     return db
 
 

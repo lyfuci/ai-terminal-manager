@@ -37,6 +37,7 @@ class HarnessSpec:
     set_initial_pane_title: bool = False
     supports_rename_rescan: bool = False
     root_env: str | None = None
+    extra_root_envs: tuple[str, ...] = ()
     cache_path_markers: tuple[str, ...] = ()
     cache_db_name: str | None = None
     cache_match_priority: int = 0
@@ -149,6 +150,90 @@ HARNESSES: tuple[HarnessSpec, ...] = (
         cache_path_markers=("/.gemini/antigravity-cli/", "/antigravity-cli/"),
         cache_db_name="conversation_summaries.db",
         cache_match_priority=10,
+    ),
+    HarnessSpec(
+        source=Source.GROK,
+        tag="GB",
+        display_name="Grok Build",
+        tab_label="Grok",
+        program="grok",
+        # 按上游 CLI 文档与 CC Switch 逆向 schema：`grok --resume <id>`
+        resume_argv=("grok", "--resume"),
+        module_name="atm.sources.grok",
+        cache_path_markers=("/.grok/",),
+    ),
+    HarnessSpec(
+        source=Source.MCODE,
+        tag="MC",
+        display_name="MiniMax Code",
+        tab_label="MCode",
+        program="mcode",
+        # 按 CC Switch 逆向 schema：`mcode --session <id>`
+        resume_argv=("mcode", "--session"),
+        module_name="atm.sources.mcode",
+        root_env="MINIMAX_DATA_DIR",
+        extra_root_envs=("MAVIS_DATA_DIR",),
+        cache_path_markers=("/.minimax/",),
+        cache_db_name="runtime-state.sqlite",
+    ),
+    HarnessSpec(
+        source=Source.KIMI,
+        tag="KM",
+        display_name="Kimi Code",
+        tab_label="Kimi",
+        program="kimi",
+        # 按 CC Switch 逆向 schema：`kimi --session <id>`
+        resume_argv=("kimi", "--session"),
+        module_name="atm.sources.kimi",
+        root_env="KIMI_CODE_HOME",
+        cache_path_markers=("/.kimi-code/",),
+    ),
+    HarnessSpec(
+        source=Source.OMP,
+        tag="OM",
+        display_name="Oh My Pi",
+        tab_label="OMP",
+        program="omp",
+        # 按 can1357/oh-my-pi 上游文档与 CC Switch 逆向 schema：
+        # `omp --resume <id|path>`（短写法 `-r`，别名 `--session`）
+        resume_argv=("omp", "--resume"),
+        module_name="atm.sources.omp",
+        short_resume_flag="-r",
+        extra_resume_flags=("--session",),
+        supports_rename_rescan=True,
+        extra_root_envs=(
+            "PI_CODING_AGENT_SESSION_DIR",
+            "OMP_PROFILE",
+            "PI_PROFILE",
+            "PI_CONFIG_DIR",
+            "PI_CODING_AGENT_DIR",
+        ),
+        cache_path_markers=("/.omp/", "/omp/sessions/", "/omp/profiles/"),
+    ),
+    HarnessSpec(
+        source=Source.COPILOT,
+        tag="CP",
+        display_name="Copilot CLI",
+        tab_label="Copilot",
+        program="copilot",
+        # 按 GitHub Copilot CLI 上游文档与 CC Switch 逆向 schema：
+        # `copilot --resume <id>`（亦兼容 `--resume=<id>`）
+        resume_argv=("copilot", "--resume"),
+        module_name="atm.sources.copilot",
+        root_env="COPILOT_HOME",
+        cache_path_markers=("/.copilot/", "/session-state/"),
+    ),
+    HarnessSpec(
+        source=Source.CODEBUDDY,
+        tag="CB",
+        display_name="CodeBuddy",
+        tab_label="CodeBuddy",
+        program="codebuddy",
+        # 按 CodeBuddy CLI 上游文档与 CC Switch 逆向 schema：`codebuddy --resume <id>`
+        resume_argv=("codebuddy", "--resume"),
+        module_name="atm.sources.codebuddy",
+        root_env="CODEBUDDY_CONFIG_DIR",
+        cache_path_markers=("/.codebuddy/",),
     ),
 )
 

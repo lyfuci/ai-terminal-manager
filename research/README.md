@@ -99,6 +99,18 @@ pair with `conversations/<id>.db` byte sizes (`mode=ro`), `ATM_AGY_DIR` override
 cache-source attribution checks `/antigravity-cli/` and `/conversation_summaries.db#` before `/.gemini/`. Resume: `agy --conversation <id>` (`--resume` and `-r` are aliases also parsed by `atm restore`; `-c` / `--continue` only
 resumes the latest session and takes no ID).
 
+**Grok Build / MiniMax Code / Kimi Code / Oh My Pi / GitHub Copilot CLI / CodeBuddy CLI** — added via the centralized
+`HarnessSpec` registry (`src/atm/harnesses.py`). **None of these six CLIs are installed on this machine; their adapters
+were implemented from CC Switch's reverse-engineered schemas and upstream CLI documentation and await real-machine
+validation.** Summary: Grok Build reads `~/.grok/{sessions,archived_sessions}/**/summary.json` (`grok --resume <id>`);
+MiniMax Code queries `~/.minimax/v2/sqlite/runtime-state.sqlite` read-only with `<db>#<id>` synthetic FileRefs
+(`mcode --session <id>`); Kimi Code reads `~/.kimi-code/sessions/<ws>/<id>/{state.json,session-meta/state.json}` where
+`agents/main/wire.jsonl` exists (`kimi --session <id>`); Oh My Pi reuses Pi's schema v3 under `~/.omp/agent/sessions/`
+plus fixed-width `type:"title"` slots and profile/XDG/flat-dir rules (`omp --resume <id>`); GitHub Copilot CLI reads
+`~/.copilot/session-state/<id>/events.jsonl` plus flat stdlib-parsed `workspace.yaml` (`copilot --resume <id>`);
+CodeBuddy CLI scans one level of `~/.codebuddy/projects/<project>/<id>.jsonl` skipping sidecar dirs and `isMeta` reminders
+(`codebuddy --resume <id>`).
+
 **All three need injection-wrapper filtering**: Codex measurably inserts a 10,865-character
 `<recommended_plugins>…</environment_context>` before the real question; Claude has its
 `<local-command-caveat>` / `<command-name>` family; Pi's role enum is wider (`toolResult` / `bashExecution` /

@@ -239,6 +239,15 @@ def test_root_env_without_adapter_default_root_consistent_across_index_and_docto
         (Source.AGY, "/tmp/antigravity-cli/conversation_summaries.db#agy_1"),
         (Source.AGY, "/home/user/.gemini/custom-agy/conversation_summaries.db#agy_2"),
         (Source.AGY, "conversation_summaries.db#agy_3"),
+        (Source.GROK, "/home/user/.grok/sessions/proj/sess-1/summary.json"),
+        (Source.MCODE, "/home/user/.minimax/v2/sqlite/runtime-state.sqlite#mvs_1"),
+        (Source.MCODE, "runtime-state.sqlite#mvs_2"),
+        (Source.KIMI, "/home/user/.kimi-code/sessions/ws/s1/agents/main/wire.jsonl"),
+        (Source.OMP, "/home/user/.omp/agent/sessions/proj/s1.jsonl"),
+        (Source.OMP, "/home/user/.local/share/omp/sessions/proj/s2.jsonl"),
+        (Source.COPILOT, "/home/user/.copilot/session-state/cp-1/events.jsonl"),
+        (Source.COPILOT, "/custom/session-state/cp-2/events.jsonl"),
+        (Source.CODEBUDDY, "/home/user/.codebuddy/projects/proj/cb-1.jsonl"),
     ],
 )
 def test_cached_source_attribution_for_every_source_and_agy_precedence(
@@ -329,6 +338,8 @@ def test_restore_latest_raw_name_follows_supports_rename_rescan(tmp_path: Path) 
     claude_file.write_text('{"type":"custom-title","customTitle":"my-cc"}\n', encoding="utf-8")
     pi_file = tmp_path / "pi.jsonl"
     pi_file.write_text('{"type":"session_info","name":"my-pi"}\n', encoding="utf-8")
+    omp_file = tmp_path / "omp.jsonl"
+    omp_file.write_text('{"type":"title","v":1,"title":"my-omp"}\n', encoding="utf-8")
     other_file = tmp_path / "other.jsonl"
     other_file.write_text('{"type":"custom-title","customTitle":"ignored"}\n', encoding="utf-8")
 
@@ -338,6 +349,8 @@ def test_restore_latest_raw_name_follows_supports_rename_rescan(tmp_path: Path) 
             assert got == "my-cc"
         elif spec.source is Source.PI:
             assert restore.latest_raw_name(_make_entry(Source.PI, path=str(pi_file))) == "my-pi"
+        elif spec.source is Source.OMP:
+            assert restore.latest_raw_name(_make_entry(Source.OMP, path=str(omp_file))) == "my-omp"
         else:
             assert not spec.supports_rename_rescan
             assert restore.latest_raw_name(_make_entry(spec.source, path=str(other_file))) is None

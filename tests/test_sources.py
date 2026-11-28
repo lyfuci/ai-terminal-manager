@@ -12,9 +12,22 @@ from pathlib import Path
 import pytest
 
 from atm.model import UNTITLED, FileRef, Source
-from atm.sources import agy, claude, codex, gemini, opencode, pi
+from atm.sources import (
+    agy,
+    claude,
+    codebuddy,
+    codex,
+    copilot,
+    gemini,
+    grok,
+    kimi,
+    mcode,
+    omp,
+    opencode,
+    pi,
+)
 
-from .conftest import write_agy_db, write_jsonl, write_opencode_db
+from .conftest import write_agy_db, write_jsonl, write_mcode_db, write_opencode_db
 
 # ---------------------------------------------------------------- claude
 
@@ -1270,3 +1283,471 @@ def test_opencode_default_root_honors_opencode_data_dir_env(
     assert len(refs) == 1
     entry = opencode.parse(refs[0], sessions)
     assert entry is not None and entry.title == "自定义 opencode 目录"
+
+
+# ---------------------------------------------------------------- Grok Build
+
+
+def test_grok_discover_and_parse_sessions_and_archive(grok_root: Path) -> None:
+    s1 = grok_root / "sessions" / "encoded-proj" / "019f6af2-18b0-7673-958e-d25be650e172"
+    s1.mkdir(parents=True)
+    (s1 / "summary.json").write_text(
+        json.dumps(
+            {
+                "info": {
+                    "id": "019f6af2-18b0-7673-958e-d25be650e172",
+                    "cwd": "/home/user/grok-app",
+                },
+                "generated_title": "修复 Grok 编译脚本",
+                "session_summary": "fallback summary",
+                "created_at": "2026-07-16T12:00:00Z",
+                "last_active_at": "2026-07-16T12:05:00Z",
+            }
+        ),
+        encoding="utf-8",
+    )
+    (s1 / "chat_history.jsonl").write_text('{"type":"user","content":"hi"}\n', encoding="utf-8")
+
+    s2 = grok_root / "archived_sessions" / "proj2" / "sess-archived-2"
+    s2.mkdir(parents=True)
+    (s2 / "summary.json").write_text(
+        json.dumps(
+            {
+                "info": {"id": "sess-archived-2", "cwd": "/home/user/old"},
+                "session_summary": "归档摘要标题",
+                "updated_at": 1784203500000,
+            }
+        ),
+        encoding="utf-8",
+    )
+    # 不在 sessions / archived_sessions 下的 summary.json 必须忽略
+    stray = grok_root / "other" / "x"
+    stray.mkdir(parents=True)
+    (stray / "summary.json").write_text(
+        json.dumps({"info": {"id": "stray-1", "cwd": "/tmp"}}), encoding="utf-8"
+    )
+
+    refs = list(grok.discover(grok_root))
+    assert len(refs) == 2
+    entries = {e.id: e for ref in refs if (e := grok.parse(ref)) is not None}
+    assert set(entries) == {"019f6af2-18b0-7673-958e-d25be650e172", "sess-archived-2"}
+    e1 = entries["019f6af2-18b0-7673-958e-d25be650e172"]
+    assert e1.source is Source.GROK
+    assert e1.title == "修复 Grok 编译脚本"
+    assert e1.cwd == "/home/user/grok-app"
+    assert e1.updated_at.year == 2026 and e1.updated_at.minute == 5
+    assert entries["sess-archived-2"].title == "归档摘要标题"
+
+
+def test_grok_rejects_malformed_or_invalid_id_or_missing_cwd(grok_root: Path) -> None:
+    bad_json = grok_root / "sessions" / "p" / "bad" / "summary.json"
+    bad_json.parent.mkdir(parents=True)
+    bad_json.write_text("{broken", encoding="utf-8")
+    assert grok.parse(FileRef.from_path(bad_json)) is None
+
+    bad_id = grok_root / "sessions" / "p" / "evil" / "summary.json"
+    bad_id.parent.mkdir(parents=True)
+    bad_id.write_text(
+        json.dumps({"info": {"id": "../evil;rm", "cwd": "/tmp"}, "generated_title": "x"}),
+        encoding="utf-8",
+    )
+    assert grok.parse(FileRef.from_path(bad_id)) is None
+
+    no_cwd = grok_root / "sessions" / "p" / "nocwd" / "summary.json"
+    no_cwd.parent.mkdir(parents=True)
+    no_cwd.write_text(json.dumps({"info": {"id": "valid-1"}}), encoding="utf-8")
+    assert grok.parse(FileRef.from_path(no_cwd)) is None
+
+
+# ---------------------------------------------------------------- MiniMax Code (mcode)
+
+
+def test_mcode_filters_visible_root_sessions_and_reads_readonly(mcode_root: Path) -> None:
+    import sqlite3
+
+    db = write_mcode_db(
+        mcode_root,
+        [
+            {"session_id": "mvs_public", "title": "修复 mcode 路由", "workspace_dir": "/work/app"},
+            {"session_id": "mvs_child", "parent_session_id": "mvs_public"},
+            {"session_id": "mvs_hidden", "visibility": "hidden"},
+            {"session_id": "mvs_archived", "archived": 1},
+            {"session_id": "mvs_cron", "session_kind": "cron"},
+            {"session_id": "mvs_peek", "session_kind": "peek"},
+            {"session_id": "bad/id", "title": "非法 ID"},
+            {"session_id": "mvs_nocwd", "workspace_dir": ""},
+        ],
+        message_rows=[
+            {"session_id": "mvs_public", "data_json": '{"msg_content":"hello world"}'},
+        ],
+    )
+    before = db.read_bytes()
+
+    sessions = mcode.load_sessions(mcode_root)
+    assert set(sessions) == {"mvs_public", "mvs_nocwd"}
+    refs = list(mcode.discover(mcode_root, sessions))
+    entries = [e for ref in refs if (e := mcode.parse(ref, sessions)) is not None]
+    assert len(entries) == 1
+    entry = entries[0]
+    assert entry.source is Source.MCODE
+    assert entry.id == "mvs_public"
+    assert entry.title == "修复 mcode 路由"
+    assert entry.cwd == "/work/app"
+    assert entry.size_bytes > 0
+    assert entry.path == f"{db}#mvs_public"
+
+    conn = mcode._connect(db)
+    with pytest.raises(sqlite3.OperationalError):
+        conn.execute("DELETE FROM local_runtime_sessions")
+    conn.close()
+    assert db.read_bytes() == before
+
+
+def test_mcode_default_root_env_precedence_and_broken_db(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("MINIMAX_DATA_DIR", raising=False)
+    monkeypatch.delenv("MAVIS_DATA_DIR", raising=False)
+    assert mcode.default_root() == mcode.DEFAULT_ROOT
+
+    mavis_dir = tmp_path / "mavis"
+    minimax_dir = tmp_path / "minimax-custom"
+    monkeypatch.setenv("MAVIS_DATA_DIR", str(mavis_dir))
+    assert mcode.default_root() == mavis_dir
+    monkeypatch.setenv("MINIMAX_DATA_DIR", str(minimax_dir))
+    assert mcode.default_root() == minimax_dir
+
+    broken = tmp_path / "broken" / "v2" / "sqlite" / "runtime-state.sqlite"
+    broken.parent.mkdir(parents=True)
+    broken.write_text("not sqlite", encoding="utf-8")
+    assert mcode.load_sessions(tmp_path / "broken") == {}
+
+
+# ---------------------------------------------------------------- Kimi Code
+
+
+def test_kimi_discover_and_parse_filters_archived_and_child(
+    kimi_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    s1 = kimi_root / "sessions" / "wd_proj" / "session-1"
+    (s1 / "agents" / "main").mkdir(parents=True)
+    (s1 / "state.json").write_text(
+        json.dumps(
+            {
+                "title": "重构 Kimi 插件",
+                "lastPrompt": "原始问题",
+                "cwd": "/work/kimi-proj",
+                "createdAt": 1700000000000,
+                "updatedAt": 1700000005000,
+            }
+        ),
+        encoding="utf-8",
+    )
+    (s1 / "agents" / "main" / "wire.jsonl").write_text('{"type":"metadata"}\n', encoding="utf-8")
+
+    # session-meta/state.json 备选位置 + custom.cwd + lastPrompt 回退
+    s2 = kimi_root / "sessions" / "wd_proj" / "session_meta_2"
+    (s2 / "agents" / "main").mkdir(parents=True)
+    (s2 / "session-meta").mkdir(parents=True)
+    (s2 / "session-meta" / "state.json").write_text(
+        json.dumps({"lastPrompt": "帮我看下构建报错", "custom": {"cwd": "/work/alt"}}),
+        encoding="utf-8",
+    )
+    (s2 / "agents" / "main" / "wire.jsonl").write_text("{}\n", encoding="utf-8")
+
+    # archived 与 child 必须跳过
+    for name, payload in (
+        ("archived-1", {"title": "旧的", "cwd": "/work/a", "archived": True}),
+        ("child-1", {"title": "子会话", "cwd": "/work/a", "custom": {"session_kind": "child"}}),
+    ):
+        d = kimi_root / "sessions" / "wd_proj" / name
+        (d / "agents" / "main").mkdir(parents=True)
+        (d / "state.json").write_text(json.dumps(payload), encoding="utf-8")
+        (d / "agents" / "main" / "wire.jsonl").write_text("{}\n", encoding="utf-8")
+
+    # 没有 agents/main/wire.jsonl（只有 sub）不收录
+    sub_only = kimi_root / "sessions" / "wd_proj" / "sub-only"
+    (sub_only / "agents" / "sub").mkdir(parents=True)
+    (sub_only / "state.json").write_text(
+        json.dumps({"title": "x", "cwd": "/tmp"}), encoding="utf-8"
+    )
+    (sub_only / "agents" / "sub" / "wire.jsonl").write_text("{}\n", encoding="utf-8")
+
+    monkeypatch.setenv("KIMI_CODE_HOME", str(kimi_root))
+    assert kimi.default_root() == kimi_root
+
+    refs = list(kimi.discover())
+    entries = {e.id: e for ref in refs if (e := kimi.parse(ref)) is not None}
+    assert set(entries) == {"session-1", "session_meta_2"}
+    assert entries["session-1"].source is Source.KIMI
+    assert entries["session-1"].title == "重构 Kimi 插件"
+    assert entries["session-1"].cwd == "/work/kimi-proj"
+    assert entries["session_meta_2"].title == "帮我看下构建报错"
+    assert entries["session_meta_2"].cwd == "/work/alt"
+
+
+# ---------------------------------------------------------------- Oh My Pi (omp)
+
+
+def test_omp_reads_title_slot_legacy_header_and_skips_child_artifacts(omp_root: Path) -> None:
+    parent = write_jsonl(
+        omp_root / "--home-user-omp-repo--" / "2026-10-10_omp-sess-1.jsonl",
+        [
+            {"type": "title", "v": 1, "title": "当前重命名标题", "pad": ""},
+            {
+                "type": "session",
+                "version": 3,
+                "id": "omp-sess-1",
+                "cwd": "/home/user/omp-repo",
+                "title": "旧标题",
+            },
+            {
+                "type": "message",
+                "message": {"role": "user", "content": [{"type": "text", "text": "首条提问"}]},
+            },
+        ],
+    )
+    # 同名产物目录下的子代理文件必须被 discover 跳过
+    write_jsonl(
+        omp_root / "--home-user-omp-repo--" / "2026-10-10_omp-sess-1" / "worker.jsonl",
+        [{"type": "session", "version": 3, "id": "child-worker", "cwd": "/home/user/omp-repo"}],
+    )
+
+    refs = list(omp.discover(omp_root))
+    assert [r.path for r in refs] == [str(parent)]
+
+    entry = omp.parse(refs[0])
+    assert entry is not None
+    assert entry.source is Source.OMP
+    assert entry.id == "omp-sess-1"
+    assert entry.name == "当前重命名标题"
+    assert entry.raw_name == "当前重命名标题"
+    assert entry.title == "首条提问"
+    assert entry.cwd == "/home/user/omp-repo"
+    assert omp.latest_raw_name(str(parent)) == "当前重命名标题"
+
+    # 无 title 槽时，session.title 充当旧版名字
+    legacy = write_jsonl(
+        omp_root / "--home-user-omp-repo--" / "2026-10-10_omp-legacy.jsonl",
+        [
+            {
+                "type": "session",
+                "version": 3,
+                "id": "omp-legacy",
+                "cwd": "/home/user/omp-repo",
+                "title": "Legacy title",
+            }
+        ],
+    )
+    legacy_entry = omp.parse(FileRef.from_path(legacy))
+    assert legacy_entry is not None
+    assert legacy_entry.name == "Legacy title"
+    assert legacy_entry.title == "Legacy title"
+    assert omp.latest_raw_name(str(legacy)) == "Legacy title"
+
+
+def test_omp_flat_session_dir_and_relative_env_refusal(
+    tmp_path: Path, omp_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_jsonl(
+        omp_root / "proj" / "2026_default-sess.jsonl",
+        [{"type": "session", "version": 3, "id": "default-sess", "cwd": "/repo"}],
+    )
+    # 相对路径绝不回退默认目录
+    monkeypatch.setenv("PI_CODING_AGENT_SESSION_DIR", ".omp/project-sessions")
+    assert list(omp.discover()) == []
+
+    # 绝对路径走平铺布局，跳过嵌套子目录
+    flat = tmp_path / "flat-omp"
+    top = write_jsonl(
+        flat / "custom.jsonl",
+        [{"type": "session", "version": 3, "id": "custom-flat", "cwd": "/repo"}],
+    )
+    write_jsonl(
+        flat / "nested" / "hidden.jsonl",
+        [{"type": "session", "version": 3, "id": "hidden", "cwd": "/repo"}],
+    )
+    monkeypatch.setenv("PI_CODING_AGENT_SESSION_DIR", str(flat))
+    assert omp.default_root() == flat
+    assert [r.path for r in omp.discover()] == [str(top)]
+
+
+# ---------------------------------------------------------------- GitHub Copilot CLI
+
+
+def test_copilot_workspace_yaml_and_events_fallback(
+    copilot_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cid1 = "0cb916db-0000-4000-8000-000000000001"
+    s1 = copilot_root / cid1
+    s1.mkdir(parents=True)
+    (s1 / "workspace.yaml").write_text(
+        f"id: {cid1}\n"
+        "cwd: '/work/my ''quoted'' repo'\n"
+        'name: "Build fix #1"\n'
+        "summary: Fixed CI failure # inline comment\n"
+        "created_at: 2026-10-10T09:07:56.720Z\n"
+        "updated_at: 2026-10-11T09:07:58.221Z\n",
+        encoding="utf-8",
+    )
+    write_jsonl(
+        s1 / "events.jsonl",
+        [
+            {
+                "type": "session.start",
+                "timestamp": "2026-10-10T09:07:56.748Z",
+                "data": {"sessionId": cid1, "context": {"cwd": "/ignored"}},
+            },
+            {
+                "type": "user.message",
+                "timestamp": "2026-10-10T09:08:00.043Z",
+                "data": {"content": "Fix the build"},
+            },
+        ],
+    )
+
+    # 无 workspace.yaml，且首条 user.message 是子代理（带 parentToolCallId）应跳过
+    cid2 = "0cb916db-0000-4000-8000-000000000002"
+    s2 = copilot_root / cid2
+    write_jsonl(
+        s2 / "events.jsonl",
+        [
+            {
+                "type": "session.start",
+                "timestamp": "2026-10-10T09:07:56.748Z",
+                "data": {
+                    "sessionId": cid2,
+                    "startTime": "2026-10-10T09:07:56.720Z",
+                    "context": {"cwd": "/work/fallback"},
+                },
+            },
+            {
+                "type": "user.message",
+                "timestamp": "2026-10-10T09:08:00.000Z",
+                "data": {"content": "subagent prompt", "parentToolCallId": "call_1"},
+            },
+            {
+                "type": "user.message",
+                "timestamp": "2026-10-10T09:08:02.000Z",
+                "data": {"content": "真正的主代理提问"},
+            },
+        ],
+    )
+
+    monkeypatch.setenv("COPILOT_HOME", str(copilot_root.parent))
+    assert copilot.default_root() == copilot_root
+
+    refs = list(copilot.discover())
+    entries = {e.id: e for ref in refs if (e := copilot.parse(ref)) is not None}
+    assert set(entries) == {cid1, cid2}
+
+    e1 = entries[cid1]
+    assert e1.source is Source.COPILOT
+    assert e1.cwd == "/work/my 'quoted' repo"
+    assert e1.name == "Build fix #1"
+    assert e1.raw_name == "Build fix #1"
+    assert e1.title == "Fixed CI failure"
+    assert e1.updated_at.day == 11
+
+    e2 = entries[cid2]
+    assert e2.cwd == "/work/fallback"
+    assert e2.title == "真正的主代理提问"
+    assert e2.name is None
+
+
+# ---------------------------------------------------------------- CodeBuddy CLI
+
+
+def test_codebuddy_discovers_one_level_and_parses_ai_title_and_teammate(
+    codebuddy_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    s1 = write_jsonl(
+        codebuddy_root / "work-proj" / "0f3c-41aa.jsonl",
+        [
+            {
+                "type": "session-meta",
+                "id": "m0",
+                "sessionId": "0f3c-41aa",
+                "timestamp": 1791900000000,
+            },
+            {
+                "id": "u0",
+                "timestamp": 1791900000050,
+                "sessionId": "0f3c-41aa",
+                "cwd": "/work/proj",
+                "type": "message",
+                "role": "user",
+                "content": [
+                    {"type": "input_text", "text": "<system-reminder>skip</system-reminder>"}
+                ],
+                "providerData": {"isMeta": True},
+            },
+            {
+                "id": "u1",
+                "timestamp": 1791900000100,
+                "sessionId": "0f3c-41aa",
+                "cwd": "/work/proj",
+                "type": "message",
+                "role": "user",
+                "content": [{"type": "input_text", "text": "list the txt files"}],
+                "providerData": {"agent": "cli"},
+            },
+            {
+                "id": "t1",
+                "timestamp": 1791900000700,
+                "sessionId": "0f3c-41aa",
+                "type": "ai-title",
+                "aiTitle": "List text files",
+            },
+        ],
+    )
+    # 同名子目录里的 sidecar 文件不能被 discover 扫进
+    write_jsonl(
+        codebuddy_root / "work-proj" / "0f3c-41aa" / "tool-results" / "out.jsonl",
+        [
+            {
+                "sessionId": "nested",
+                "cwd": "/work/proj",
+                "type": "message",
+                "role": "user",
+                "content": "x",
+            }
+        ],
+    )
+    # 队友会话：无用户消息，回退首条 assistant 回复
+    s2 = write_jsonl(
+        codebuddy_root / "work-proj" / "teammate-2.jsonl",
+        [
+            {
+                "id": "a1",
+                "timestamp": 1791900000200,
+                "sessionId": "teammate-2",
+                "cwd": "/work/proj",
+                "type": "message",
+                "role": "assistant",
+                "content": [{"type": "output_text", "text": "Reporting in."}],
+            }
+        ],
+    )
+    # 只有 session-meta 没有对话的空会话应跳过
+    write_jsonl(
+        codebuddy_root / "work-proj" / "empty-meta.jsonl",
+        [{"type": "session-meta", "sessionId": "empty-meta", "cwd": "/work/proj"}],
+    )
+
+    monkeypatch.setenv("CODEBUDDY_CONFIG_DIR", str(codebuddy_root.parent))
+    assert codebuddy.default_root() == codebuddy_root
+
+    refs = list(codebuddy.discover())
+    assert {r.path for r in refs} == {
+        str(s1),
+        str(s2),
+        str(codebuddy_root / "work-proj" / "empty-meta.jsonl"),
+    }
+
+    entries = {e.id: e for ref in refs if (e := codebuddy.parse(ref)) is not None}
+    assert set(entries) == {"0f3c-41aa", "teammate-2"}
+    assert entries["0f3c-41aa"].source is Source.CODEBUDDY
+    assert entries["0f3c-41aa"].title == "List text files"
+    assert entries["0f3c-41aa"].cwd == "/work/proj"
+    assert entries["teammate-2"].title == "Reporting in."
