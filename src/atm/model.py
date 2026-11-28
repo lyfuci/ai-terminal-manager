@@ -24,6 +24,12 @@ class Source(StrEnum):
     GEMINI = "gemini"
     OPENCODE = "opencode"
     AGY = "agy"
+    GROK = "grok"
+    MCODE = "mcode"
+    KIMI = "kimi"
+    OMP = "omp"
+    COPILOT = "copilot"
+    CODEBUDDY = "codebuddy"
 
 
 # 列表里的来源标记与恢复命令表真实定义集中在 harnesses；

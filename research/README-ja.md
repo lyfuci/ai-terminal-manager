@@ -86,6 +86,17 @@
 `<db>#<id>` の合成 `FileRef` と `conversations/<id>.db` のサイズを使い（接続は `mode=ro`）、`ATM_AGY_DIR` でルートを上書きでき、既定パスが `~/.gemini/antigravity-cli/` 配下にあるため
 キャッシュ帰属判定では `/.gemini/` より先に `/antigravity-cli/` と `/conversation_summaries.db#` を判定する。復元：`agy --conversation <id>`（`--resume` / `-r` は別名で `atm restore` も認識；`-c` / `--continue` は直近 1 件のみで ID を取らない）。
 
+**Grok Build / MiniMax Code / Kimi Code / Oh My Pi / GitHub Copilot CLI / CodeBuddy CLI** —— 集中レジストリ
+`HarnessSpec`（`src/atm/harnesses.py`）経由で追加。**これら 6 つの CLI は本機未インストールであり、各アダプタは
+CC Switch の逆解析スキーマと上流 CLI ドキュメントに基づいて実装されたもので、実機検証待ち。** 概要：Grok Build は
+`~/.grok/{sessions,archived_sessions}/**/summary.json`（`grok --resume <id>`）；MiniMax Code は
+`~/.minimax/v2/sqlite/runtime-state.sqlite` を読み取り専用で開き `<db>#<id>` の合成 FileRef を生成（`mcode --session <id>`）；
+Kimi Code は `agents/main/wire.jsonl` が存在する `~/.kimi-code/sessions/<ws>/<id>/{state.json,session-meta/state.json}`
+（`kimi --session <id>`）；Oh My Pi は `~/.omp/agent/sessions/` 配下で Pi schema v3 を再利用し、先頭 `type:"title"` スロットや
+profile/XDG/フラット配置に対応（`omp --resume <id>`）；GitHub Copilot CLI は `~/.copilot/session-state/<id>/events.jsonl` と
+標準ライブラリで解析する `workspace.yaml`（`copilot --resume <id>`）；CodeBuddy CLI は `~/.codebuddy/projects/<project>/<id>.jsonl`
+を 1 階層のみ走査し、sidecar ディレクトリと `isMeta` 注入メッセージを除外（`codebuddy --resume <id>`）。
+
 **三者ともインジェクションのラッパーを除外する必要がある**：Codex は実測で本当の質問の前に 10865 文字の
 `<recommended_plugins>…</environment_context>` を差し込む。Claude は `<local-command-caveat>` / `<command-name>` の一群。
 Pi は role の列挙が広く（`toolResult` / `bashExecution` / `compactionSummary`）、フィルタしないと bash の出力がタイトルに化ける。

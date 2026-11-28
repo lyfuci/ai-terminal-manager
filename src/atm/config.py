@@ -121,7 +121,7 @@ class Config:
     restore_on_boot: bool = False
     # 开机恢复前和每条投递前都看一眼 MemAvailable，低于这个数就不再往下投。
     restore_min_available: str = "4G"
-    # 自定义 AI CLI 命令名（逗号分隔，如 cursor-agent,copilot）：
+    # 自定义 AI CLI 命令名（逗号分隔，如 cursor-agent,aider）：
     # 支持 `atm <命令> [参数...]` 进内存闸门，并在侧栏 / 格子健康里识别为 AI 进程。
     harness_commands: str = ""
 
@@ -206,7 +206,7 @@ _HELP: dict[str, str] = {
     "restore.on-boot": "开机恢复完布局后自动把会话填回空格子（闸门不齐 / 内存不够会自己让路）",
     "restore.min-available": "开机恢复的可用内存下限；MemAvailable 低于它就停手（如 4G）",
     "harness.commands": (
-        "自定义 AI CLI 命令名，逗号分隔（如 cursor-agent,copilot）；"
+        "自定义 AI CLI 命令名，逗号分隔（如 cursor-agent,aider）；"
         "支持 atm <命令> 进内存闸门及侧栏识别"
     ),
 }

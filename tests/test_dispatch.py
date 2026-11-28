@@ -86,6 +86,24 @@ def test_resume_command_for_agy() -> None:
     assert command.shell_line() == "cd /tmp && agy --conversation aaaa-bbbb"
 
 
+@pytest.mark.parametrize(
+    ("source", "program", "flag"),
+    [
+        (Source.GROK, "grok", "--resume"),
+        (Source.MCODE, "mcode", "--session"),
+        (Source.KIMI, "kimi", "--session"),
+        (Source.OMP, "omp", "--resume"),
+        (Source.COPILOT, "copilot", "--resume"),
+        (Source.CODEBUDDY, "codebuddy", "--resume"),
+    ],
+)
+def test_resume_command_for_new_builtin_harnesses(source: Source, program: str, flag: str) -> None:
+    command = resume_command(make_entry(source))
+    assert command.program == program
+    assert command.argv == (flag, "aaaa-bbbb")
+    assert command.shell_line() == f"cd /tmp && {program} {flag} aaaa-bbbb"
+
+
 def test_every_source_has_a_resume_command() -> None:
     """加了新 Source 却忘了在 RESUME_PROGRAMS 里登记 —— 只会在用户点下去那一刻炸。"""
     for source in Source:

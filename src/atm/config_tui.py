@@ -305,7 +305,7 @@ class ConfigEditor(_Screen):
         if key in ("keys.popup-width", "keys.popup-height"):
             return _("80% 或 120")
         if key == "harness.commands":
-            return _("逗号分隔的命令名（如 cursor-agent,copilot）；空串 = 无")
+            return _("逗号分隔的命令名（如 cursor-agent,aider）；空串 = 无")
         return _("4G / 512M / infinity 这样的大小")
 
     def panel_lines(self, row: Row, width: int) -> list[str]:

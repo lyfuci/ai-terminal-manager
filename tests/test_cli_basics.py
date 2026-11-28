@@ -131,7 +131,7 @@ def test_doctor_json_shape(cfg_path: Path, tmp_path: Path, monkeypatch, capsys) 
         "ok",
     ):
         assert key in data
-    assert set(data["sources"]) == {"claude", "codex", "pi", "gemini", "opencode", "agy"}
+    assert set(data["sources"]) == {s.value for s in Source}
     assert data["harnesses"] == {}
     assert data["ok"] is True
 

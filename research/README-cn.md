@@ -86,6 +86,17 @@ gemini 的 resume 按项目隔离，cwd 不对根本恢复不了。恢复：`gem
 体积取 `conversations/<id>.db`，`ATM_AGY_DIR` 可覆写根目录；因默认目录落在 `~/.gemini/antigravity-cli/` 下，缓存路径归属必须先判 `/antigravity-cli/` 与 `/conversation_summaries.db#`
 再判 `/.gemini/`。恢复：`agy --conversation <id>`（`--resume` / `-r` 为同义别名，`atm restore` 均识别；`-c` / `--continue` 只恢复最近一条，不接受 ID）。
 
+**Grok Build / MiniMax Code / Kimi Code / Oh My Pi / GitHub Copilot CLI / CodeBuddy CLI** —— 经由集中注册表
+`HarnessSpec`（`src/atm/harnesses.py`）接入。**本机未安装这六个 CLI，对应适配器依据 CC Switch 逆向整理的 schema
+与上游 CLI 文档编写，待真机验证。** 摘要：Grok Build 读 `~/.grok/{sessions,archived_sessions}/**/summary.json`
+（`grok --resume <id>`）；MiniMax Code 只读查询 `~/.minimax/v2/sqlite/runtime-state.sqlite` 并生成 `<db>#<id>` 合成
+FileRef（`mcode --session <id>`）；Kimi Code 读存在 `agents/main/wire.jsonl` 的
+`~/.kimi-code/sessions/<ws>/<id>/{state.json,session-meta/state.json}`（`kimi --session <id>`）；Oh My Pi 复用 Pi
+schema v3（`~/.omp/agent/sessions/`）并支持首行 `type:"title"` 标题槽与 profile/XDG/平铺目录规则（`omp --resume <id>`）；
+GitHub Copilot CLI 读 `~/.copilot/session-state/<id>/events.jsonl` 及零依赖标准库解析的 `workspace.yaml`
+（`copilot --resume <id>`）；CodeBuddy CLI 仅扫一层 `~/.codebuddy/projects/<project>/<id>.jsonl`、跳过 sidecar 目录与
+`isMeta` 注入提示（`codebuddy --resume <id>`）。
+
 **三边都要防注入包装**：Codex 实测会在真实提问前塞一条 10865 字的
 `<recommended_plugins>…</environment_context>`，Claude 则是 `<local-command-caveat>` / `<command-name>` 那一套，
 Pi 的 role 枚举更宽（`toolResult` / `bashExecution` / `compactionSummary`），不过滤会让 bash 输出冒充标题。
