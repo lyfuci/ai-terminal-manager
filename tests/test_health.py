@@ -681,11 +681,14 @@ def test_watch_publishes_border_only_when_changed(watch_env, monkeypatch):
     watch_env["health"] = [ok, ok, bad]
     with pytest.raises(_Stop):
         cli._health_watch()
-    assert [v for _p, _n, v in sets] == [
+    health_sets = [v for _p, n, v in sets if n == health.BORDER_OPTION]
+    title_sets = [v for _p, n, v in sets if n == tmux.TITLE_OPTION]
+    assert health_sets == [
         "#[fg=green]✓#[default]",
         "#[fg=red,bold]⚠IO#[default] io 90%",
     ]
-    assert {n for _p, n, _v in sets} == {health.BORDER_OPTION}
+    assert title_sets == ["task"]
+    assert {n for _p, n, _v in sets} == {health.BORDER_OPTION, tmux.TITLE_OPTION}
 
 
 def test_toggle_border_saves_and_restores(monkeypatch, _no_real_pane_health):

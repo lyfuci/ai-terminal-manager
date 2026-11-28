@@ -1256,10 +1256,12 @@ def _publish_titles(
                         pids=pids,
                     )
             else:
-                managed = bool(pane.atm_title) and pane.title == pane.atm_title
                 needs_lookup = (
                     bool(pids)
-                    and (titles.is_placeholder_title(pane.title) or managed)
+                    and (
+                        titles.is_placeholder_title(pane.title)
+                        or titles.is_atm_tagged_title(pane.title)
+                    )
                     and titles.cmdline_session_ref(pids) is not None
                 )
                 resolved = titles.resolve_pane_title(
@@ -1302,7 +1304,7 @@ _BORDER_SAVED = (
 
 
 def _border_format() -> str:
-    """左边编号 + 标题（优先 @atm_title，回退 pane_title，当前格反色），右边健康状态。"""
+    """左边编号 + AI 会话标题（仅 AI 格子显示 @atm_title，当前格反色），右边健康状态。"""
     from . import health
 
     return tmux.pane_border_format(health_option=health.BORDER_OPTION)

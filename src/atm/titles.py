@@ -238,12 +238,23 @@ def _extract_cmdline_ref(words: Sequence[str]) -> tuple[Source, str] | None:
     return None
 
 
+def is_atm_tagged_title(title: str) -> bool:
+    """判断标题是否形如 atm 自生成的 `<TAG> · ...`（区分于 Claude / Pi 原生 OSC 标题）。"""
+    return any(title.startswith(f"{tag} · ") for tag in SOURCE_TAG.values())
+
+
 def _clean_pane_title(raw: str) -> str:
     safe = "\n".join(strip_control(line) for line in raw.splitlines())
     cleaned = strip_control(clean_title(safe, limit=_TITLE_MAX_WIDTH)).strip()
     if not cleaned or cleaned == UNTITLED:
         return ""
     return cleaned
+
+
+def _clean_native_title(raw: str) -> str:
+    """保留 AI CLI 自己通过 OSC 设的原生标题（不剥前导 `#`），只清控制字符与换行。"""
+    single = " ".join(strip_control(line).strip() for line in raw.splitlines() if line.strip())
+    return truncate_display(single, _TITLE_MAX_WIDTH)
 
 
 def _fallback_title(pane: PaneLike) -> str:
@@ -265,7 +276,7 @@ def resolve_pane_title(
     agy_root: Path | None = None,
     pids: Sequence[int] | None = None,
 ) -> ResolvedTitle | None:
-    """为单个 pane 解析实时标题。非 AI 格子或应保留原生标题时返回 None。"""
+    """为单个 pane 解析实时标题。非 AI 格子返回 None（边框仅显示编号）。"""
     if not is_ai_command(pane.current_command, extra_commands=extra_commands):
         return None
 
@@ -298,14 +309,20 @@ def resolve_pane_title(
                     tag = SOURCE_TAG.get(source, source.value.upper())
                     if source is Source.AGY:
                         return ResolvedTitle(text=f"{tag} · {cleaned}", authoritative=True)
-                    managed = bool(pane.atm_title) and pane.title == pane.atm_title
-                    if is_placeholder_title(pane.title, hostname=hostname) or managed:
+                    if is_placeholder_title(pane.title, hostname=hostname) or pane.title.startswith(
+                        f"{tag} · "
+                    ):
                         return ResolvedTitle(text=f"{tag} · {cleaned}", authoritative=False)
 
-    # Case 3: 不设 OSC 标题的 AI 格子仍留着宿主机占位标题，回退为 `<cmd>  <dir>`
-    if is_placeholder_title(pane.title, hostname=hostname):
-        fallback = _fallback_title(pane)
-        if fallback:
-            return ResolvedTitle(text=fallback, authoritative=False)
+    # Case 3: AI 格子已自设原生 OSC 标题（Claude `✳ ...` / Pi `π - ...`），原样映到 @atm_title
+    if not is_placeholder_title(pane.title, hostname=hostname):
+        native = _clean_native_title(pane.title)
+        if native:
+            return ResolvedTitle(text=native, authoritative=False)
+
+    # Case 4: 不设 OSC 标题的 AI 格子仍留着宿主机占位标题，回退为 `<cmd>  <dir>`
+    fallback = _fallback_title(pane)
+    if fallback:
+        return ResolvedTitle(text=fallback, authoritative=False)
 
     return None
