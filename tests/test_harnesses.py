@@ -23,6 +23,7 @@ from atm import (
     restore,
     sidebar,
     sidebar_tui,
+    titles,
     tmux,
     tui,
 )
@@ -98,6 +99,7 @@ def test_derived_views_stay_in_lockstep_with_registry() -> None:
     assert set(cli.LAUNCH_PROGRAMS) == {s.program for s in specs}
 
     assert harnesses.AI_COMMANDS == sidebar.AI_COMMANDS
+    assert harnesses.AI_COMMANDS == titles.AI_COMMANDS
     assert set(sidebar.AI_COMMANDS) == {s.program for s in specs}
 
     assert harnesses.AGENT_DISPLAY_NAMES == tui._AGENT_NAME
@@ -391,6 +393,7 @@ def test_core_index_layer_ast_has_no_forbidden_imports() -> None:
         SRC_ATM / "jsonl.py",
         SRC_ATM / "text.py",
         SRC_ATM / "index.py",
+        SRC_ATM / "titles.py",
         *(SRC_ATM / "sources").rglob("*.py"),
     ]
     for path in targets:
@@ -437,6 +440,7 @@ def test_core_index_layer_ast_has_no_forbidden_imports() -> None:
             {"atm.tmux", "curses", "atm.config", "atm.dispatch", "atm.restore", "atm.sidebar"},
         ),
         ("atm.restore", {"atm.sources.claude", "atm.sources.pi"}),
+        ("atm.titles", {"atm.tmux", "curses", "atm.config"}),
     ],
 )
 def test_clean_subprocess_import_boundaries_and_lazy_loading(
