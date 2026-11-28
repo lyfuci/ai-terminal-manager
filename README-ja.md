@@ -108,7 +108,7 @@ atm install     # ~/.tmux.conf にキーバインドを書き + resurrect/contin
 値はマシンに応じて算出（`memory.high` / `memory.max` は既定 `auto`：Max = 物理メモリの 35%・下限 4G、High = Max の 80%）——
 通常作業のセッションはスロットリングされず、暴走したものだけが抑えられる。素の `claude` は制限なしのまま——プレフィックスが選択。
 **実際にスロットリングされている**セッションは `atm doctor` が報告し、サイドバーは詰まったペイン（回収 / IO / CPU / D 状態）に `⚠` を付ける。
-`atm config tmux.pane-titles true` を有効にすると各ペインの上枠にリアルタイムの AI セッションタイトルを表示する（`agy` の `/rename` / `/resume` タイトルを同期しつつ、Claude / Pi のネイティブタイトルはそのまま維持）。詳細は [docs/usage-ja.md](docs/usage-ja.md)。
+`atm config tmux.pane-titles top`（または `bottom` / `off`、従来の `true`/`false` とも互換）を設定すると各ペイン枠にリアルタイムの AI セッションタイトルを表示する（`agy` の `/rename` / `/resume` タイトルを同期しつつ、Claude / Pi のネイティブタイトルはそのまま維持）。`atm doctor`・`atm config`・`atm install` は稼働中の tmux server バージョンに対する互換性チェックも行う（tmux 3.6 で `pane-border-status top` が `tmux/tmux#4715` を踏む場合は `bottom` を案内）。詳細は [docs/usage-ja.md](docs/usage-ja.md)。
 
 tmux が入っていなければ `atm install` がパッケージマネージャに応じたインストールコマンドを表示する。sudo は代わりに実行しない。
 アンインストール：`atm uninstall && uv tool uninstall ai-terminal-manager`——この二つのブロックだけを消し、あなた自身の設定は一文字も触らず、clone したプラグインも残す。
