@@ -498,10 +498,11 @@ def _cmd_list(args: argparse.Namespace) -> int:
         tag = SOURCE_TAG.get(entry.source, "??")
         branch = f" ({entry.git_branch})" if entry.git_branch else ""
         named = f"⟨{entry.name}⟩ " if entry.name else ""
+        oneshot = _("[一次性] ") if index_mod.is_demoted(entry) else ""
         print(
             f"{pad_display(age, 4)} {tag} "
             f"{pad_display(strip_control(entry.project_name + branch), 26)} "
-            f"{truncate_display(strip_control(named + entry.title), 80)}"
+            f"{truncate_display(strip_control(oneshot + named + entry.title), 80)}"
         )
         print(f"     {entry.id}")
     if len(limited) < len(entries):

@@ -227,8 +227,8 @@ def test_build_survives_unreadable_file(
 # ------------------------------------------------- 噪音会话过滤（实测回归）
 
 
-def _entry(title: str, name: str | None = None):
-    from datetime import datetime
+def _entry(title: str, name: str | None = None, *, one_shot: bool = False, days_ago: float = 0):
+    from datetime import datetime, timedelta
 
     from atm.model import SessionEntry
 
@@ -238,10 +238,11 @@ def _entry(title: str, name: str | None = None):
         source=Source.CLAUDE,
         cwd="/tmp",
         git_branch=None,
-        updated_at=datetime.now(tz=UTC),
+        updated_at=datetime.now(tz=UTC) - timedelta(days=days_ago),
         path=f"/tmp/{title}.jsonl",
         size_bytes=1,
         name=name,
+        one_shot=one_shot,
     )
 
 
@@ -286,6 +287,79 @@ def test_include_noise_shows_everything() -> None:
     result = index_mod.filter_with_stats(entries, include_noise=True)
     assert len(result.entries) == 2
     assert result.hidden_noise == 0
+    assert result.entries[-1].title.startswith("Below is a conversation log")
+
+
+def test_one_shot_entries_are_demoted_not_hidden() -> None:
+    """一次性会话默认不隐藏，但统一沉底排在常规交互会话之后；手动命名过的永不沉底。"""
+    entries = [
+        _entry("最新一次性", one_shot=True, days_ago=0),
+        _entry("较旧常规", days_ago=10),
+        _entry("命名过的一次性", name="重要审查", one_shot=True, days_ago=1),
+        _entry("较新常规", days_ago=2),
+    ]
+    assert index_mod.is_demoted(entries[0]) is True
+    assert index_mod.is_demoted(entries[1]) is False
+    assert index_mod.is_demoted(entries[2]) is False
+
+    result = index_mod.filter_with_stats(entries)
+    assert result.hidden_noise == 0
+    assert [e.title for e in result.entries] == [
+        "较旧常规",
+        "命名过的一次性",
+        "较新常规",
+        "最新一次性",
+    ]
+
+    # limit 截断发生在沉底之后，常规会话优先拿满名额
+    limited = index_mod.filter_entries(entries, limit=3)
+    assert [e.title for e in limited] == ["较旧常规", "命名过的一次性", "较新常规"]
+
+
+def test_build_demotes_codex_exec_and_persists_flag_in_cache(
+    claude_root: Path, codex_root: Path, tmp_path: Path
+) -> None:
+    """比真人会话更新的 `codex exec` 会沉底，且缓存二次命中时仍保持 one_shot=True。"""
+    import os
+
+    old_real = write_jsonl(
+        claude_root / "-a" / "real-1.jsonl",
+        [{"type": "user", "cwd": "/home/user/demo", "message": {"content": "真人交互会话"}}],
+    )
+    exec_sid = "eeeeeeee-1111-2222-3333-444444444444"
+    new_exec = write_jsonl(
+        codex_root / "2026/12/06" / f"rollout-2026-12-06T01-00-00-{exec_sid}.jsonl",
+        [
+            {
+                "type": "session_meta",
+                "payload": {
+                    "id": exec_sid,
+                    "cwd": "/home/user/demo",
+                    "source": "exec",
+                    "originator": "codex_exec",
+                },
+            },
+            {"type": "event_msg", "payload": {"type": "user_message", "message": "审一下 diff"}},
+        ],
+    )
+    os.utime(old_real, (1_700_000_000, 1_700_000_000))
+    os.utime(new_exec, (1_800_000_000, 1_800_000_000))
+
+    cache_path = tmp_path / "cache.json"
+    roots = _roots(claude_root, codex_root, tmp_path)
+
+    cold = index_mod.build(roots=roots, cache_path=cache_path)
+    assert [(e.title, e.one_shot) for e in cold.entries] == [
+        ("真人交互会话", False),
+        ("审一下 diff", True),
+    ]
+
+    warm = index_mod.build(roots=roots, cache_path=cache_path)
+    assert warm.stats.from_cache == 2
+    assert [(e.title, e.one_shot) for e in warm.entries] == [
+        ("真人交互会话", False),
+        ("审一下 diff", True),
+    ]
 
 
 # ------------------------------------------------- 缓存一致性回归

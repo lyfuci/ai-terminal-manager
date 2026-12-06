@@ -321,6 +321,64 @@ def test_codex_parent_thread_uses_its_own_id(codex_root: Path) -> None:
     assert entry is not None
     assert entry.id == "bbbbbbbb-0000-0000-0000-000000000002"
     assert entry.title == "父线程的提问"
+    assert entry.one_shot is False
+
+
+@pytest.mark.parametrize(
+    ("meta", "expected_one_shot"),
+    [
+        ({"source": "exec", "originator": "codex_exec"}, True),
+        ({"source": "exec"}, True),
+        ({"source": "mcp"}, True),
+        ({"originator": "codex_exec"}, True),
+        ({"source": "cli", "originator": "codex_cli_rs"}, False),
+        ({"source": "vscode"}, False),
+    ],
+)
+def test_codex_marks_non_interactive_exec_and_mcp_as_one_shot(
+    codex_root: Path, meta: dict[str, object], expected_one_shot: bool
+) -> None:
+    """codex exec / mcp 带原生非交互元数据，标为 one_shot 沉底；交互式 cli/vscode 不受影响。"""
+    sid = "cccccccc-1111-2222-3333-444444444444"
+    path = write_jsonl(
+        codex_root / "2026/12/06" / f"rollout-2026-12-06T01-00-00-{sid}.jsonl",
+        [
+            {
+                "type": "session_meta",
+                "payload": {"id": sid, "cwd": "/home/user/demo", **meta},
+            },
+            {"type": "event_msg", "payload": {"type": "user_message", "message": "审查这次提交"}},
+        ],
+    )
+    entry = codex.parse(FileRef.from_path(path))
+    assert entry is not None
+    assert entry.one_shot is expected_one_shot
+
+
+@pytest.mark.parametrize(
+    "source_val",
+    [
+        "subagent",
+        {
+            "subagent": {
+                "thread_spawn": {"parent_thread_id": "ffffffff-0000-0000-0000-000000000000"}
+            }
+        },
+    ],
+)
+def test_codex_skips_new_schema_subagent_source(codex_root: Path, source_val: object) -> None:
+    """新版 codex-rs 把子代理写在 session_meta.source 字段里，同样排除。"""
+    sid = "dddddddd-1111-2222-3333-444444444444"
+    path = write_jsonl(
+        codex_root / "2026/12/06" / f"rollout-2026-12-06T01-00-00-{sid}.jsonl",
+        [
+            {
+                "type": "session_meta",
+                "payload": {"id": sid, "cwd": "/home/user/demo", "source": source_val},
+            }
+        ],
+    )
+    assert codex.parse(FileRef.from_path(path)) is None
 
 
 def test_claude_reads_custom_title_as_name(claude_root: Path) -> None:
@@ -1088,6 +1146,59 @@ def test_agy_untitled_when_nothing_usable(agy_root: Path) -> None:
     entry = agy.parse(next(agy.discover(agy_root, sessions)), sessions)
 
     assert entry is not None and entry.title == UNTITLED
+    # 老 schema 缺少 last_user_input_step_index 列时保守返回 False，绝不误判
+    assert entry.one_shot is False
+
+
+def test_agy_marks_untitled_headless_sessions_as_one_shot(agy_root: Path) -> None:
+    """title 为空且 last_user_input_step_index < 0 的顶层会话标为 one_shot；有标题或 >=0 均不标。"""
+    import sqlite3
+
+    db = write_agy_db(
+        agy_root,
+        [
+            {"conversation_id": "named_interactive", "title": "wsl", "preview": "wsl"},
+            {"conversation_id": "named_no_step", "title": "pinned", "preview": "pinned"},
+            {"conversation_id": "new_interactive", "title": "", "preview": "刚问了一句"},
+            {"conversation_id": "oneshot_headless", "title": "", "preview": "调用 read_file 读取…"},
+            {"conversation_id": "oneshot_blank_title", "title": "   ", "preview": "空测试"},
+        ],
+    )
+    conn = sqlite3.connect(db)
+    conn.execute(
+        "ALTER TABLE conversation_summaries"
+        " ADD COLUMN last_user_input_step_index INTEGER DEFAULT -1"
+    )
+    conn.execute(
+        "UPDATE conversation_summaries SET last_user_input_step_index = 2007"
+        " WHERE conversation_id = 'named_interactive'"
+    )
+    conn.execute(
+        "UPDATE conversation_summaries SET last_user_input_step_index = -1"
+        " WHERE conversation_id = 'named_no_step'"
+    )
+    conn.execute(
+        "UPDATE conversation_summaries SET last_user_input_step_index = 0"
+        " WHERE conversation_id = 'new_interactive'"
+    )
+    conn.execute(
+        "UPDATE conversation_summaries SET last_user_input_step_index = -1"
+        " WHERE conversation_id IN ('oneshot_headless', 'oneshot_blank_title')"
+    )
+    conn.commit()
+    conn.close()
+
+    sessions = agy.load_sessions(agy_root)
+    entries = {
+        e.id: e
+        for ref in agy.discover(agy_root, sessions)
+        if (e := agy.parse(ref, sessions)) is not None
+    }
+    assert entries["named_interactive"].one_shot is False
+    assert entries["named_no_step"].one_shot is False
+    assert entries["new_interactive"].one_shot is False
+    assert entries["oneshot_headless"].one_shot is True
+    assert entries["oneshot_blank_title"].one_shot is True
 
 
 def test_agy_excludes_subagent_and_invalid_id_sessions(agy_root: Path) -> None:

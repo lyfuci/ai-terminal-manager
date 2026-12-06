@@ -12,6 +12,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 
+from .index import is_demoted
 from .model import SessionEntry
 
 _BONUS_CONSECUTIVE = 8
@@ -112,12 +113,14 @@ def score(needle: str, haystack: str) -> Match | None:
 def rank(entries: Iterable[SessionEntry], query: str) -> tuple[ScoredEntry, ...]:
     """过滤 + 排序。
 
-    空查询保持索引原本的时间倒序；有查询时按分数降序，
-    同分再按 updated_at 降序 —— 「同样匹配的，最近用过的排前面」。
+    常规交互会话始终排在一次性/非交互会话前面：
+    - 空查询保持各自原本的时间倒序（一次性会话沉底）；
+    - 有查询时各自按分数降序、同分再按 updated_at 降序。
     """
     query = query.strip()
     if not query:
-        return tuple(ScoredEntry(entry=e, match=Match(0, ())) for e in entries)
+        ordered = sorted(entries, key=lambda e: 1 if is_demoted(e) else 0)
+        return tuple(ScoredEntry(entry=e, match=Match(0, ())) for e in ordered)
 
     scored: list[ScoredEntry] = []
     for entry in entries:
@@ -125,7 +128,13 @@ def rank(entries: Iterable[SessionEntry], query: str) -> tuple[ScoredEntry, ...]
         if match is not None:
             scored.append(ScoredEntry(entry=entry, match=match))
 
-    scored.sort(key=lambda s: (-s.match.score, -s.entry.updated_at.timestamp()))
+    scored.sort(
+        key=lambda s: (
+            1 if is_demoted(s.entry) else 0,
+            -s.match.score,
+            -s.entry.updated_at.timestamp(),
+        )
+    )
     return tuple(scored)
 
 

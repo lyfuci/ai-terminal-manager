@@ -18,7 +18,7 @@ from pathlib import Path
 
 from .model import SessionEntry
 
-CACHE_VERSION = 4  # v3: 缓存可以记住「解析不出会话」的负结果；v4: 条目多存会话名原文 rawName
+CACHE_VERSION = 5  # v3: 负结果缓存；v4: rawName；v5: oneShot（非交互 / 一次性调用标记）
 
 
 def default_cache_path() -> Path:

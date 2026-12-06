@@ -67,6 +67,7 @@ def parse(ref: FileRef, legacy_titles: dict[str, str] | None = None) -> SessionE
     session_id = ""
     cwd = ""
     git_branch: str | None = None
+    one_shot = False
     saw_any = False
 
     # 两个候选标题分开收：`event_msg`/`user_message` 才是**用户真正敲的那一轮**，
@@ -93,6 +94,8 @@ def parse(ref: FileRef, legacy_titles: dict[str, str] | None = None) -> SessionE
             session_id = _first_str(payload.get("id"), payload.get("session_id")) or session_id
             if _is_subagent(payload):
                 return None  # 子 agent 不能独立 resume，和 Claude 侧的 subagents/ 一样排除
+            if any(k in payload for k in ("source", "thread_source", "originator")):
+                one_shot = _is_one_shot(payload)
             cwd = _first_str(payload.get("cwd")) or cwd
             git_branch = git_branch or _git_branch(payload.get("git"))
 
@@ -128,6 +131,7 @@ def parse(ref: FileRef, legacy_titles: dict[str, str] | None = None) -> SessionE
         updated_at=ref.updated_at,
         path=ref.path,
         size_bytes=ref.size_bytes,
+        one_shot=one_shot,
     )
 
 
@@ -149,19 +153,46 @@ def doctor_extra(root: Path | None = None) -> dict[str, Any]:
     }
 
 
+_ONE_SHOT_SOURCES = frozenset({"exec", "mcp"})
+_ONE_SHOT_ORIGINATORS = frozenset({"codex_exec", "codex-exec"})
+
+
 def _is_subagent(payload: dict) -> bool:
     """这个 rollout 是不是子 agent 产生的。
 
     实测判据（codex 0.144+，`spawn_agent` 多 agent 模式）：
-      thread_source == "subagent"，且带 parent_thread_id / forked_from_id / agent_nickname。
-    父线程则是 thread_source == "user"。
+      thread_source == "subagent"，且带 parent_thread_id / forked_from_id / agent_nickname；
+      新版 codex-rs 亦在 `source` 字段写 `"subagent"` 或 `{"subagent": ...}`。
+    父线程则是 thread_source == "user" / source == "cli"。
 
     子 agent **不是独立可 resume 的会话** —— 它没有自己的可恢复入口，
     而且它的 session_id 指向父线程，留在列表里既是重复项、resume 时还会撞车。
     """
     if payload.get("thread_source") == "subagent":
         return True
+    source = payload.get("source")
+    if isinstance(source, str) and source.strip().lower() == "subagent":
+        return True
+    if isinstance(source, dict) and any(
+        isinstance(k, str) and k.strip().lower() == "subagent" for k in source
+    ):
+        return True
     return bool(payload.get("parent_thread_id") or payload.get("forked_from_id"))
+
+
+def _is_one_shot(payload: dict) -> bool:
+    """非交互 / 外部程序调起的 Codex 会话（如 `codex exec` 代码审查或 MCP 调起）。
+
+    codex-rs `SessionMeta` 明确区分交互终端（`source="cli"`, `originator="codex_cli_rs"`）
+    与非交互调用（`source="exec"|"mcp"`, `originator="codex_exec"`）。
+    仅认这些确凿标记，不碰交互式无名会话。
+    """
+    for key in ("source", "thread_source"):
+        value = payload.get(key)
+        if isinstance(value, str) and value.strip().lower() in _ONE_SHOT_SOURCES:
+            return True
+    originator = payload.get("originator")
+    return isinstance(originator, str) and originator.strip().lower() in _ONE_SHOT_ORIGINATORS
 
 
 def _is_event_user_message(record_type: object, payload: dict) -> bool:

@@ -138,3 +138,71 @@ def test_sidebar_recognizes_custom_harness_commands(monkeypatch: pytest.MonkeyPa
     s._recompute()
     running = [r.pane.id for r in s._rows if isinstance(r, RunningRow)]
     assert running == ["%ca", "%sh"]
+
+
+def test_sidebar_splits_one_shot_history_into_bottom_section(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """侧栏历史里常规会话在前，一次性调用沉底进独立「一次性」分区，仍可搜索与选中。"""
+    from datetime import UTC, datetime, timedelta
+
+    from atm.fuzzy import ScoredEntry
+    from atm.model import SessionEntry, Source
+
+    now = datetime.now(tz=UTC)
+    entries = (
+        SessionEntry(
+            id="exec-1",
+            title="codex 审查提交",
+            source=Source.CODEX,
+            cwd="/p",
+            git_branch=None,
+            updated_at=now,
+            path="/tmp/exec-1.jsonl",
+            size_bytes=100,
+            one_shot=True,
+        ),
+        SessionEntry(
+            id="real-1",
+            title="日常开发",
+            source=Source.AGY,
+            cwd="/p",
+            git_branch=None,
+            updated_at=now - timedelta(days=2),
+            path="/tmp/real-1",
+            size_bytes=100,
+        ),
+    )
+
+    monkeypatch.setattr(tmux, "run", lambda args, **kw: LAYOUT if args[0] == "list-panes" else "")
+    monkeypatch.setattr(tmux, "is_installed", lambda: True)
+    monkeypatch.setattr(sidebar_tui, "_INDEX_REFRESH_SECONDS", 10**9)
+    monkeypatch.setattr(
+        index_mod, "build", lambda **kw: index_mod.SessionIndex(entries=entries, stats=None)
+    )
+    s = _Sidebar("%sb", None)
+    s._refresh_panes(force=True)
+    s._refresh_index(force=True)
+    s._recompute()
+
+    headers = [r.label for r in s._rows if isinstance(r, SectionHeader)]
+    assert headers == ["运行中 3", "历史 1", "一次性 1"]
+    history_ids = [r.entry.id for r in s._rows if isinstance(r, ScoredEntry)]
+    assert history_ids == ["real-1", "exec-1"]
+
+    # 切到 AGY 来源：没有一次性条目时不显示多余的「一次性」标题
+    s._source_filter = Source.AGY
+    s._recompute()
+    assert [r.label for r in s._rows if isinstance(r, SectionHeader)] == ["运行中 3", "agy 1"]
+
+    # 切回全部并搜索一次性独有词：仍能命中且光标可选中
+    s._source_filter = None
+    s._query = "审查"
+    s._recompute()
+    assert [r.label for r in s._rows if isinstance(r, SectionHeader)] == [
+        "运行中 0",
+        "历史 0",
+        "一次性 1",
+    ]
+    selected = s._selected()
+    assert isinstance(selected, ScoredEntry) and selected.entry.id == "exec-1"

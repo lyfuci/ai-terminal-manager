@@ -11,16 +11,24 @@ from atm.model import SessionEntry, Source
 from atm.tui import GroupHeader, GroupMode, _SessionPicker
 
 
-def entry(title: str, cwd: str, days_ago: float = 0) -> SessionEntry:
+def entry(
+    title: str,
+    cwd: str,
+    days_ago: float = 0,
+    *,
+    source: Source = Source.CLAUDE,
+    one_shot: bool = False,
+) -> SessionEntry:
     return SessionEntry(
         id=title,
         title=title,
-        source=Source.CLAUDE,
+        source=source,
         cwd=cwd,
         git_branch=None,
         updated_at=datetime.now(tz=UTC) - timedelta(days=days_ago),
         path=f"/tmp/{title}.jsonl",
         size_bytes=1000,
+        one_shot=one_shot,
     )
 
 
@@ -231,3 +239,51 @@ def test_every_source_has_an_agent_display_name() -> None:
         ).label()
         == "opencode  (2)"
     )
+
+
+# ------------------------------------------------- 一次性会话统一沉底（rank + 选择器）
+
+
+def test_picker_puts_one_shot_entries_in_trailing_group_without_pushing_normal_projects() -> None:
+    """分组模式下，一次性调用统一收到底部独立分组，不挤占同目录常规会话与后续项目。"""
+    entries = [
+        entry("codex-review", "/p/one", days_ago=0, source=Source.CODEX, one_shot=True),
+        entry("real-one", "/p/one", days_ago=1),
+        entry("real-two", "/p/two", days_ago=2),
+    ]
+    p = picker(entries, mode=GroupMode.CWD)
+    headers = [r for r in p._rows if isinstance(r, GroupHeader)]
+    assert [(h.key, h.count, h.demoted) for h in headers] == [
+        ("/p/one", 1, False),
+        ("/p/two", 1, False),
+        ("__demoted__", 1, True),
+    ]
+    assert headers[-1].label() == "一次性会话  (1)"
+    assert p._selected().title == "real-one"
+    p._move(2)
+    assert p._selected().title == "codex-review"
+
+
+def test_picker_flat_mode_demotes_one_shot_without_group_headers() -> None:
+    entries = [
+        entry("exec-new", "/p/one", days_ago=0, source=Source.CODEX, one_shot=True),
+        entry("real-old", "/p/one", days_ago=5),
+    ]
+    p = picker(entries, mode=GroupMode.NONE)
+    assert not any(isinstance(r, GroupHeader) for r in p._rows)
+    assert [r.entry.title for r in p._rows] == ["real-old", "exec-new"]
+
+
+def test_picker_search_keeps_normal_before_one_shot_and_still_finds_unique_one_shot() -> None:
+    entries = [
+        entry("review-diff", "/p/atm", days_ago=0, source=Source.CODEX, one_shot=True),
+        entry("atm-feature", "/p/atm", days_ago=3),
+    ]
+    # 同目录下搜项目名：常规会话仍排在更新的一次性会话前面
+    p_all = picker(entries, query="atm", mode=GroupMode.NONE)
+    assert [r.entry.title for r in p_all._rows] == ["atm-feature", "review-diff"]
+
+    # 直接搜一次性会话独有词：仍能命中并落上光标
+    p_only = picker(entries, query="review-diff", mode=GroupMode.CWD)
+    assert p_only._selected() is not None
+    assert p_only._selected().title == "review-diff"
