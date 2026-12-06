@@ -217,6 +217,18 @@ atm cursor-agent --help        # 进 cgroup 闸门启动；参数原样透传
 `atm install` 还会写一个总量 `atm-ai.slice`（物理内存的 50% / 65%），N 个会话加起来也压不垮机器；
 `atm doctor` 两层都报。默认值怎么来的见 [reference.md](reference.md#内存闸门默认开)。
 
+**会话内临时热调（无需重启、不改 `config.toml`）**：正在跑的会话如果临时吃内存，可直接在会话里（或从别的窗口加 `--pane %N`）调 `atm tune`：
+
+```bash
+atm tune                     # 查看当前会话 scope 实时内存与各项限额
+atm tune mem +2G             # 同时给 MemoryHigh / MemoryMax 各加 2G
+atm tune high+1G             # 连写或空格都支持（MemoryHigh+1G / high +1G / high -512M）
+atm tune high=12G max=16G    # 直接设绝对值（infinity 放开；另支持 swap / cpu / cpu-weight / tasks）
+atm tune --pane %8 mem +4G   # 跨格子调整指定 pane；-n / --dry-run 只预览
+```
+
+若只抬高 `high` 导致超过当前 `max`，会默认同步把 `max` 抬齐避免提前 OOM（`--no-auto-max` 关闭）；拒绝把 `max` 降到当前已用内存以下（除非 `--force`）。
+
 ## 格子卡住了：`atm health`
 
 跑某些命令时一个格子会像卡死一样——进程活着、不出字、Ctrl-C 也没反应。现在 atm 会告诉你是哪格、卡在什么上，

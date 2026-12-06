@@ -851,6 +851,7 @@ src/atm/
 ├── tui.py          # curses 选择器（本机没装 fzf，不能把它当硬依赖）
 ├── tmux.py         # 只用公开 CLI，绝不碰内部 unix socket
 ├── dispatch.py     # 组装 resume 命令 + 投递
+├── tune.py         # 运行中会话 scope 定位 + cgroup 资源实时热调（不 import tmux）
 ├── restore.py      # 解析 resurrect 存档 → 恢复计划 + 开机恢复的闸门（2026-09-10）
 ├── sidebar.py      # 运行态：主格 / swap / park / toggle 的纯规划函数（2026-09-02）
 ├── sidebar_tui.py  # 常驻侧栏的 curses 循环，每秒刷 pane 列表
