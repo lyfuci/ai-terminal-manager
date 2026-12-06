@@ -12,6 +12,7 @@ import contextlib
 import json
 import logging
 import os
+import re
 import sys
 from collections.abc import Collection, Sequence
 from dataclasses import replace
@@ -38,6 +39,55 @@ LAUNCH_PROGRAMS = harnesses_mod.LAUNCH_PROGRAMS
 
 
 _VERBOSE_FLAGS = {"-v": 1, "-vv": 2, "--verbose": 1}
+_TUNE_DELTA_RE = re.compile(r"^-\d")
+_TUNE_VALUE_FLAGS = frozenset({"--pane"})
+_TUNE_BOOL_FLAGS = frozenset(
+    {"-n", "--dry-run", "--no-auto-max", "--force", "--json", "-h", "--help"}
+)
+
+
+def _normalize_tune_argv(raw: list[str]) -> list[str]:
+    """让 `atm tune high -1G` / `atm tune mem -512M --pane %8` 不被 argparse 误当未知短选项。
+
+    仅在 `tune` 子命令后出现形如 `-1G` / `-50%` 的负增量、且未手写 `--` 时，
+    把选项提到 `--` 之前、表达式移到 `--` 之后；未知 `--xxx` 仍留前面交给 argparse 报错。
+    """
+    idx = 0
+    while idx < len(raw) and raw[idx] in _VERBOSE_FLAGS:
+        idx += 1
+    if idx >= len(raw) or raw[idx] != "tune":
+        return raw
+    tail = raw[idx + 1 :]
+    if "--" in tail or not any(_TUNE_DELTA_RE.match(tok) for tok in tail):
+        return raw
+
+    flags: list[str] = []
+    pos: list[str] = []
+    j = 0
+    while j < len(tail):
+        tok = tail[j]
+        if tok in _TUNE_VALUE_FLAGS:
+            flags.append(tok)
+            if j + 1 < len(tail):
+                flags.append(tail[j + 1])
+                j += 2
+            else:
+                j += 1
+            continue
+        if any(tok.startswith(f"{flag}=") for flag in _TUNE_VALUE_FLAGS) or tok in _TUNE_BOOL_FLAGS:
+            flags.append(tok)
+            j += 1
+            continue
+        if tok.startswith("-") and not _TUNE_DELTA_RE.match(tok):
+            flags.append(tok)
+            j += 1
+            continue
+        pos.append(tok)
+        j += 1
+
+    if not pos:
+        return raw
+    return [*raw[: idx + 1], *flags, "--", *pos]
 
 
 def _launch_args(
@@ -109,7 +159,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = _launch_args(raw)
     if args is None:
         parser = _build_parser()
-        args = parser.parse_args(raw)
+        args = parser.parse_args(_normalize_tune_argv(raw))
     _setup_logging(getattr(args, "verbose", 0))
     try:
         return args.handler(args)
@@ -156,6 +206,12 @@ def _config_mod():
     from . import config
 
     return config
+
+
+def _tune_mod():
+    from . import tune
+
+    return tune
 
 
 def _guard_mod():
@@ -381,6 +437,43 @@ def _build_parser() -> argparse.ArgumentParser:
         help=_("开 / 关格子状态栏：每格顶边右侧显示卡没卡（键位 keys.health，默认 prefix + m）"),
     )
     p_health.set_defaults(handler=_cmd_health)
+
+    p_tune = sub.add_parser(
+        "tune",
+        help=_(
+            "热调运行中会话的 cgroup 资源上限（如 atm tune mem +2G / MemoryHigh+1G），"
+            "不改 config.toml"
+        ),
+        description=_(
+            "atm tune                     查看当前会话 scope 与各项限额\n"
+            "atm tune mem +2G             同时给 MemoryHigh / MemoryMax 各加 2G\n"
+            "atm tune high+1G             连写或空格都支持（MemoryHigh+1G / high +1G）\n"
+            "atm tune high=12G max=16G    直接设绝对值（infinity 放开上限）\n"
+            "atm tune --pane %%8 mem +4G   调整指定 tmux 格子里的会话"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    p_tune.add_argument(
+        "expressions",
+        nargs="*",
+        help=_("属性调整表达式（如 mem +2G、MemoryHigh+1G、high=12G、cpu=200%%）"),
+    )
+    p_tune.add_argument("--pane", help=_("调整指定 tmux pane 里的会话（默认当前会话）"))
+    p_tune.add_argument(
+        "-n", "--dry-run", action="store_true", help=_("只预览变更和 systemctl 命令，不实际执行")
+    )
+    p_tune.add_argument(
+        "--no-auto-max",
+        action="store_true",
+        help=_("调高 MemoryHigh 超过 MemoryMax 时只提醒，不自动同步抬高 MemoryMax"),
+    )
+    p_tune.add_argument(
+        "--force",
+        action="store_true",
+        help=_("允许将 MemoryMax 设到低于当前已用内存（可能立刻触发 OOM）"),
+    )
+    p_tune.add_argument("--json", action="store_true", help=_("机器可读输出"))
+    p_tune.set_defaults(handler=_cmd_tune)
 
     p_doctor = sub.add_parser("doctor", help=_("体检：数据源在不在、tmux 通不通"))
     p_doctor.add_argument("--json", action="store_true", help=_("机器可读输出"))
@@ -887,6 +980,72 @@ def _cmd_prune(args: argparse.Namespace) -> int:
         ),
         file=sys.stderr,
     )
+    return EXIT_OK
+
+
+def _resolve_tune_scope(pane_id: str | None, slice_name: str):
+    tune = _tune_mod()
+    if pane_id:
+        panes = tmux.list_panes()
+        hit = next((p for p in panes if p.id == pane_id), None)
+        if hit is None:
+            raise tune.TuneError(_("找不到 pane {pane_id}").format(pane_id=pane_id))
+        return tune.resolve_scope(slice_name=slice_name, pane_pid=hit.pid, pane_label=hit.id)
+    try:
+        return tune.resolve_scope(slice_name=slice_name)
+    except tune.TuneError as first_err:
+        current_pane = tmux.current_pane_id()
+        if not current_pane or not tmux.has_server():
+            raise
+        panes = tmux.list_panes()
+        hit = next((p for p in panes if p.id == current_pane), None)
+        if hit is None:
+            raise first_err from None
+        return tune.resolve_scope(slice_name=slice_name, pane_pid=hit.pid, pane_label=hit.id)
+
+
+def _cmd_tune(args: argparse.Namespace) -> int:
+    tune = _tune_mod()
+    cfg = _config_mod().load()
+    scope = _resolve_tune_scope(args.pane, cfg.memory_slice)
+    if not args.expressions:
+        if args.json:
+            print(json.dumps(tune.scope_to_json(scope), ensure_ascii=False, indent=2))
+        else:
+            print(tune.describe_scope(scope))
+        return EXIT_OK
+
+    adjustments = tune.parse_expressions(args.expressions)
+    plan = tune.plan_tune(
+        scope,
+        adjustments,
+        auto_max=not args.no_auto_max,
+        force=args.force,
+    )
+    if args.dry_run:
+        if args.json:
+            print(
+                json.dumps(
+                    tune.plan_to_json(plan, dry_run=True, user=cfg.memory_user),
+                    ensure_ascii=False,
+                    indent=2,
+                )
+            )
+        else:
+            print(tune.describe_plan(plan, dry_run=True, user=cfg.memory_user))
+        return EXIT_OK
+
+    after = tune.apply(plan, user=cfg.memory_user)
+    if args.json:
+        print(
+            json.dumps(
+                tune.plan_to_json(plan, after=after, user=cfg.memory_user),
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+    else:
+        print(tune.describe_plan(plan, after=after, user=cfg.memory_user))
     return EXIT_OK
 
 

@@ -225,6 +225,18 @@ atm cursor-agent --help        # cgroup ゲート内で起動；引数はその�
 `atm install` は合計用の `atm-ai.slice`（物理メモリの 50% / 65%）も書き、N 本合計でもマシンを落とさない；
 `atm doctor` は両層を報告する。デフォルト値の根拠は [reference.md](reference.md#内存闸门默认开)。
 
+**稼働中セッションの動的調整（再起動不要、`config.toml` は変更しない）**：セッション内（または別ペインから `--pane %N` 指定）で `atm tune` を実行できる：
+
+```bash
+atm tune                     # 現在のセッション scope の使用量と上限を表示
+atm tune mem +2G             # MemoryHigh / MemoryMax を同時に +2G
+atm tune high+1G             # 連結・スペース両対応（MemoryHigh+1G / high +1G / high -512M）
+atm tune high=12G max=16G    # 絶対値設定（infinity で無制限；swap / cpu / cpu-weight / tasks 対応）
+atm tune --pane %8 mem +4G   # 指定ペインのセッションを調整；-n / --dry-run でプレビューのみ
+```
+
+`high` を現在の `max` より上に引き上げると、早期 OOM を防ぐため `max` も自動で揃える（`--no-auto-max` で無効化）；`max` を現在の使用量より低く下げる変更は `--force` なしでは拒否する。
+
 ## ペインが固まったら：`atm health`
 
 コマンドによってはペインが固まったように見える——プロセスは生きているのに何も出ず、Ctrl-C も効かない。

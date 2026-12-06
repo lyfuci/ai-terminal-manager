@@ -233,6 +233,18 @@ atm cursor-agent --help        # runs inside the cgroup gate; args pass through 
 take the machine down; `atm doctor` reports both layers. Details and the numbers behind the defaults:
 [reference.md](reference.md#内存闸门默认开).
 
+**Live-tuning a running session (no restart, leaves `config.toml` untouched)**: run `atm tune` from inside the session (or target another pane with `--pane %N`):
+
+```bash
+atm tune                     # inspect current session scope usage and limits
+atm tune mem +2G             # raise both MemoryHigh and MemoryMax by 2G
+atm tune high+1G             # compact or spaced (MemoryHigh+1G / high +1G / high -512M)
+atm tune high=12G max=16G    # set absolute limits (infinity uncapped; also swap / cpu / cpu-weight / tasks)
+atm tune --pane %8 mem +4G   # tune a specific tmux pane; -n / --dry-run to preview
+```
+
+Raising `high` above `max` automatically lifts `max` to match so it doesn't OOM early (`--no-auto-max` disables this); lowering `max` below current memory usage is refused unless `--force` is given.
+
 ## When a pane freezes: `atm health`
 
 Some commands make a pane look frozen — the process is alive, prints nothing, ignores Ctrl-C. atm now tells you
