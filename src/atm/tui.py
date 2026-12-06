@@ -19,6 +19,7 @@ from enum import StrEnum
 from pathlib import Path
 
 from . import dispatch, harnesses
+from . import index as index_mod
 from .fuzzy import ScoredEntry, rank
 from .i18n import _
 from .model import SOURCE_TAG, SessionEntry, Source
@@ -88,8 +89,11 @@ class GroupHeader:
     key: str
     count: int
     newest: datetime
+    demoted: bool = False
 
     def label(self) -> str:
+        if self.demoted:
+            return _("一次性会话  ({n})").format(n=self.count)
         if self.mode is GroupMode.AGENT:
             shown = _AGENT_NAME.get(Source(self.key), self.key)
         else:
@@ -445,19 +449,22 @@ class _SessionPicker(_Screen):
 
     @staticmethod
     def _group(scored: Sequence[ScoredEntry], mode: GroupMode) -> tuple[Row, ...]:
-        """按 cwd 聚合。
+        """按 cwd / agent 聚合。
 
-        组内保持 `rank` 给出的顺序（空查询=时间倒序，有查询=分数序）；
+        常规会话组内保持 `rank` 给出的顺序（空查询=时间倒序，有查询=分数序），
         组间按「组内最好的那条」排 —— 这样最近用过 / 最匹配的项目永远在最上面，
         不会因为某个目录会话多就把它顶上去。
+        一次性 / 非交互会话不挤占常规分组，统一收到底部的独立分组里。
         """
+        normal = [item for item in scored if not index_mod.is_demoted(item.entry)]
+        demoted = [item for item in scored if index_mod.is_demoted(item.entry)]
 
         def key_of(item: ScoredEntry) -> str:
             return item.entry.source.value if mode is GroupMode.AGENT else item.entry.cwd
 
         buckets: dict[str, list[ScoredEntry]] = {}
         best_rank: dict[str, int] = {}
-        for position, item in enumerate(scored):
+        for position, item in enumerate(normal):
             key = key_of(item)
             buckets.setdefault(key, []).append(item)
             # rank 已排好序，所以每组第一次出现的位置就是它最好的那条
@@ -476,6 +483,17 @@ class _SessionPicker(_Screen):
                 )
             )
             rows.extend(items)
+        if demoted:
+            rows.append(
+                GroupHeader(
+                    mode=mode,
+                    key="__demoted__",
+                    count=len(demoted),
+                    newest=max(i.entry.updated_at for i in demoted),
+                    demoted=True,
+                )
+            )
+            rows.extend(demoted)
         return tuple(rows)
 
     def _is_selectable(self, index: int) -> bool:
@@ -640,6 +658,9 @@ class _SessionPicker(_Screen):
         # 实测本机 210 条里有 33 条（16%）是这种，选之前就该看见。
         if entry.cwd in self._missing_cwds:
             x = self._put(stdscr, y, x, _("⚠目录已删 "), base | _color(6))
+
+        if index_mod.is_demoted(entry):
+            x = self._put(stdscr, y, x, _("[一次性] "), base | _color(5))
 
         if entry.name:
             tag_text = f"⟨{entry.name}⟩ "

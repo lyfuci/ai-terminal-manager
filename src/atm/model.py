@@ -100,6 +100,9 @@ class SessionEntry:
     # name 是给人看的，截到 40 列之后两个不同的名字可能相等 —— atm restore 拿名字认会话身份时
     # 必须比原文，否则会把别的会话投进格子（2026-09-15 codex 复核）。
     raw_name: str | None = None
+    # 非交互 / 外部 AI 或脚本发起的一次性调用（如 `codex exec` / MCP、`agy` 无标题一次性会话）。
+    # 不隐藏（仍可翻找和搜索），但在侧栏 / 选择器 / `atm list` 中统一沉底。
+    one_shot: bool = False
 
     @property
     def project_name(self) -> str:
@@ -127,6 +130,7 @@ class SessionEntry:
             "sizeBytes": self.size_bytes,
             "name": self.name,
             "rawName": self.raw_name,
+            "oneShot": self.one_shot,
         }
 
     @classmethod
@@ -142,6 +146,7 @@ class SessionEntry:
             size_bytes=int(data.get("sizeBytes", 0)),
             name=data.get("name"),
             raw_name=data.get("rawName"),
+            one_shot=bool(data.get("oneShot", False)),
         )
 
 

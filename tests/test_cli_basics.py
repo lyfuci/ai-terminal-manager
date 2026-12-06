@@ -274,6 +274,46 @@ def test_list_output_strips_control_chars(monkeypatch, capsys) -> None:
     assert "\x1b" not in out and "\x07" not in out and "title" in out
 
 
+def test_list_marks_one_shot_entries_and_exports_json_flag(monkeypatch, capsys) -> None:
+    from datetime import UTC, datetime
+
+    from atm.model import SessionEntry
+
+    normal = SessionEntry(
+        id="real-id",
+        title="日常对话",
+        source=Source.AGY,
+        cwd="/tmp/proj",
+        git_branch=None,
+        updated_at=datetime.now(tz=UTC),
+        path="/tmp/real",
+        size_bytes=10,
+    )
+    one_shot = SessionEntry(
+        id="exec-id",
+        title="审查代码",
+        source=Source.CODEX,
+        cwd="/tmp/proj",
+        git_branch=None,
+        updated_at=datetime.now(tz=UTC),
+        path="/tmp/exec.jsonl",
+        size_bytes=10,
+        one_shot=True,
+    )
+    monkeypatch.setattr(cli, "_load_entries", lambda args: [normal, one_shot])
+
+    assert cli._cmd_list(argparse.Namespace(json=False, limit=10)) == cli.EXIT_OK
+    out = capsys.readouterr().out
+    assert out.index("日常对话") < out.index("[一次性] 审查代码")
+
+    assert cli._cmd_list(argparse.Namespace(json=True, limit=10)) == cli.EXIT_OK
+    payload = json.loads(capsys.readouterr().out)
+    assert [(item["id"], item["oneShot"]) for item in payload] == [
+        ("real-id", False),
+        ("exec-id", True),
+    ]
+
+
 def test_no_color_skips_curses_color_setup(monkeypatch) -> None:
     import curses
 

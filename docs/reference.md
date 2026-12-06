@@ -687,7 +687,8 @@ scope   current = 2633M      ← 比软上限高出 600M，一直下不来
 
 **Codex** `~/.codex/sessions/<YYYY>/<MM>/<DD>/rollout-<ts>-<uuid>.jsonl`
 
-- 第 1 行 `type:"session_meta"` 带 `session_id` / `cwd` / `git`（`git` 可能是 `null`）
+- 第 1 行 `type:"session_meta"` 带 `session_id` / `cwd` / `git`（`git` 可能是 `null`）以及 `source` / `originator`
+- **子代理排除与一次性沉底**：`thread_source == "subagent"` 或 `source` 为 `"subagent"` / `{"subagent": ...}` 以及带 `parent_thread_id` / `forked_from_id` 的子代理直接排除；`source in ("exec", "mcp")` 或 `originator == "codex_exec"` 的非交互一次性调用标为 `one_shot=True`，在侧栏 / 选择器 / `atm list` 中统一沉底（不隐藏，仍可检索）
 - 标题优先级：老 `session_index.jsonl` 的 `thread_name` → `event_msg`/`user_message`
   → `response_item` role=user → `(untitled)`
 - **`~/.codex/session_index.jsonl` 已经不能当会话列表用**（停更于 2026-08-03，只剩 5 条），
@@ -744,7 +745,7 @@ scope   current = 2633M      ← 比软上限高出 600M，一直下不来
 - 主索引在 `conversation_summaries.db` 的 `conversation_summaries` 表，一律用 `file:<db>?mode=ro` 只读打开，读
   `conversation_id` / `title` / `preview` / `last_modified_time` / `workspace_uris` / `parent_conversation_id` /
   `nesting_depth` / `last_user_input_time`
-- **子代理过滤**：子代理会话同样写进这张表，凡 `parent_conversation_id` 非空或 `nesting_depth > 0` 的行一律排除
+- **子代理过滤与一次性沉底**：子代理会话同样写进这张表，凡 `parent_conversation_id` 非空或 `nesting_depth > 0` 的行一律排除；若表存在 `last_user_input_step_index` 列且某行 `title` 为空同时 `last_user_input_step_index < 0`（无标题一次性/空调用），标为 `one_shot=True` 在列表中统一沉底
 - **cwd 解析**：`workspace_uris` 是 JSON 字符串数组（如 `'["file:///home/user/workdir"]'`，含 `%20` 等百分号编码），
   取首个 `file://` URI 解码成本地路径；拿不到有效 cwd 的行直接丢弃
 - **9 位纳秒时间戳与零值陷阱**：`last_modified_time` 形如 `'2026-11-13 04:20:22.902731278+00:00'`（9 位小数纳秒）

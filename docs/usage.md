@@ -23,7 +23,9 @@ selects, `Esc` cancels, `F1` / `?` (with an empty search box) opens the full key
 pane" + "new window" + "just print".
 
 **In the sidebar**: the upper half is **running panes** (select → `swap-pane` into the main pane, process untouched),
-the lower half is **history** (select → resumed in a background window, then swapped in). `⏎` swaps into the main
+the lower half is **history** (select → resumed in a background window, then swapped in). One-shot / non-interactive
+calls spawned by scripts or other AIs (such as `codex exec` / MCP or untitled one-shot `agy` runs) are kept searchable
+but demoted to the bottom across the sidebar, popup picker, and `atm list`. `⏎` swaps into the main
 pane, `^T` picks exactly which pane, `^X` parks the selected pane in `bg`, `Tab` switches source, `^R` rebuilds the
 index, `^C` quits, `F1` / `?` shows every key.
 

@@ -430,9 +430,14 @@ class _Sidebar(_Screen):
         if self._source_filter is not None:
             pool = tuple(e for e in pool if e.source is self._source_filter)
         scored = rank(pool, self._query)
+        normal = [item for item in scored if not index_mod.is_demoted(item.entry)]
+        demoted = [item for item in scored if index_mod.is_demoted(item.entry)]
         scope = self._source_filter.value if self._source_filter else _("历史")
-        rows.append(SectionHeader(f"{scope} {len(scored)}"))
-        rows.extend(scored)
+        rows.append(SectionHeader(f"{scope} {len(normal)}"))
+        rows.extend(normal)
+        if demoted:
+            rows.append(SectionHeader(_("一次性 {n}").format(n=len(demoted))))
+            rows.extend(demoted)
 
         self._rows = tuple(rows)
         self._cursor = 0
@@ -576,7 +581,8 @@ class _Sidebar(_Screen):
             elif isinstance(row, ScoredEntry):
                 e = row.entry
                 gone = _("⚠目录已删 ") if e.cwd in self._missing else ""
-                line = f"{gone}{e.project_name}  {dispatch_mod.size_label(e)}".rstrip()
+                oneshot = _("[一次性] ") if index_mod.is_demoted(e) else ""
+                line = f"{gone}{oneshot}{e.project_name}  {dispatch_mod.size_label(e)}".rstrip()
         self._put(stdscr, height - 2, 0, truncate_display(line, width - 1), _color(5))
         # 32 列放不下全部键位；完整清单在 F1/? 浮层里
         hint = _("⏎换入 ^T选格 ^X收后台 ?帮助")

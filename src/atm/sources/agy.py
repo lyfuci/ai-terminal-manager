@@ -83,11 +83,24 @@ def load_sessions(root: Path | None = None) -> dict[str, dict]:
         return {}
     try:
         with contextlib.closing(_connect(db)) as conn:
+            cols = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(conversation_summaries)").fetchall()
+            }
+            select_cols = [
+                "conversation_id",
+                "title",
+                "preview",
+                "last_modified_time",
+                "workspace_uris",
+                "parent_conversation_id",
+                "nesting_depth",
+                "last_user_input_time",
+            ]
+            if "last_user_input_step_index" in cols:
+                select_cols.append("last_user_input_step_index")
             rows = conn.execute(
-                "SELECT conversation_id, title, preview, last_modified_time,"
-                " workspace_uris, parent_conversation_id, nesting_depth,"
-                " last_user_input_time"
-                " FROM conversation_summaries"
+                f"SELECT {', '.join(select_cols)} FROM conversation_summaries"
             ).fetchall()
     except (sqlite3.Error, OSError):
         return {}
@@ -185,6 +198,7 @@ def parse(ref: FileRef, sessions: dict[str, dict] | None = None) -> SessionEntry
         path=ref.path,
         size_bytes=ref.size_bytes,
         name=None,
+        one_shot=_is_one_shot(session),
     )
 
 
@@ -319,6 +333,29 @@ def _is_subagent(session: dict) -> bool:
     if isinstance(depth, str):
         try:
             return int(depth) > 0
+        except ValueError:
+            return False
+    return False
+
+
+def _is_one_shot(session: Mapping[str, object]) -> bool:
+    """判断是否为 agy 无标题一次性 / 空会话。
+
+    实测本机 `conversation_summaries.db` 顶层会话：
+    - 正常交互会话：`title` 非空且 `last_user_input_step_index >= 0`；
+    - 一次性 headless / 空测试会话：`title` 为空且 `last_user_input_step_index < 0`。
+    已有标题或缺该列（旧库/极简测试夹具）时一律返回 False，不误伤正常交互会话。
+    """
+    if _usable_summary_text(session.get("title"), check_junk=False):
+        return False
+    step_idx = session.get("last_user_input_step_index")
+    if isinstance(step_idx, bool) or step_idx is None:
+        return False
+    if isinstance(step_idx, int):
+        return step_idx < 0
+    if isinstance(step_idx, str):
+        try:
+            return int(step_idx) < 0
         except ValueError:
             return False
     return False

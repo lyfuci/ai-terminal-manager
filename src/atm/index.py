@@ -54,6 +54,25 @@ def is_noise(entry: SessionEntry) -> bool:
     return entry.title.startswith(_NOISE_TITLE_PREFIXES)
 
 
+def is_demoted(entry: SessionEntry) -> bool:
+    """这条是否应统一沉底放到历史列表后面。
+
+    覆盖：
+    - 来源元数据明确标出的一次性 / 非交互调用（如 Codex `exec`/`mcp`、AGY 无标题一次性会话）；
+    - 命中既有噪音前缀规则的机器调用（搭配 `--all` 展示时同样沉底）。
+
+    **用户手动命名过的会话永不沉底**。
+    """
+    if entry.name:
+        return False
+    return entry.one_shot or is_noise(entry)
+
+
+def sort_key(entry: SessionEntry) -> tuple[int, float]:
+    """统一排序键：常规交互会话在前，一次性调用统一沉底；各自内部按更新时间倒序。"""
+    return (1 if is_demoted(entry) else 0, -entry.updated_at.timestamp())
+
+
 @dataclass(frozen=True, slots=True)
 class SourceRoots:
     """数据源根目录。测试里可以整组替换掉，不碰真实的会话目录。"""
@@ -200,7 +219,7 @@ def build(
         cache_written = cache_mod.save(IndexCache(entries=fresh), cache_path)
 
     entries = _dedupe(entries)
-    entries.sort(key=lambda e: e.updated_at, reverse=True)
+    entries.sort(key=sort_key)
     elapsed_ms = int((time.perf_counter() - started) * 1000)
 
     return SessionIndex(
@@ -299,6 +318,8 @@ def filter_with_stats(
         before = len(result)
         result = [e for e in result if not is_noise(e)]
         hidden = before - len(result)
+    # 稳定分区：常规交互会话在前，一次性调用沉底，组内保持既有顺序。
+    result.sort(key=lambda e: 1 if is_demoted(e) else 0)
     if limit is not None and limit >= 0:
         result = result[:limit]
     return FilterResult(entries=tuple(result), hidden_noise=hidden)
