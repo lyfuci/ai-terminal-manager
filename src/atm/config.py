@@ -76,9 +76,9 @@ class Config:
     """所有字段都有默认值，缺文件 = 全默认。默认值和 dispatch 里的常量保持同一来源。"""
 
     memory_enabled: bool = True
-    # 单会话闸门。默认 "auto"：Max 取物理内存 35%（下限 4G），High 贴在 Max 下面（80%）。
-    # 写死一个小数字是错的 —— MemoryHigh 不杀进程只节流，设在正常工作集以下就是永久限流。
-    # 缘由写在 dispatch.py 那段警告里。
+    # 单会话闸门。默认 "auto"：High 放开为 infinity（防匿名堆触发代码页磁盘颠簸），
+    # Max 取物理内存 35%（下限 4G），SwapMax 默认 0（禁 swap 写盘）。
+    # 缘由写在 dispatch.py 警告里。
     memory_high: str = dispatch.DEFAULT_MEMORY_HIGH
     memory_max: str = dispatch.DEFAULT_MEMORY_MAX
     memory_swap_max: str = dispatch.DEFAULT_MEMORY_SWAP_MAX
@@ -86,7 +86,7 @@ class Config:
     # systemd-run 走 `--user`（当前用户的 user manager）。关掉就是系统级 scope，需要 root，
     # 一般人用不到，留着是因为有人在容器 / 服务器上确实是 root 跑的。
     memory_user: bool = True
-    # 总量 slice 的两个数。"auto" = 物理内存的 50% / 65%（guard.py 算），也可以写死 24G。
+    # 总量 slice 的两个数。"auto" = 软限 infinity、硬限物理内存 65%（guard.py 算），也可手写数值。
     memory_slice_high: str = "auto"
     memory_slice_max: str = "auto"
     # tmux 键位：prefix + pick 唤出选择器（大写 = 只看当前目录），prefix + sidebar 开关侧栏
@@ -179,13 +179,18 @@ KEYS: dict[str, str] = {
 
 _HELP: dict[str, str] = {
     "memory.enabled": "要不要套闸门（true/false）",
-    "memory.high": "单会话软上限：超了节流 + 回收，不杀。auto = 贴在 max 下面（80%），或写死如 6G",
-    "memory.max": "单会话硬上限：回收压不住才杀掉整个会话。auto = 物理内存 35%（下限 4G）",
-    "memory.swap-max": "swap 上限（WSL 上 swap 在宿主 SSD，建议小）",
+    "memory.high": "单会话软上限：auto 默认 infinity（放开软限防代码页磁盘颠簸），或手写如 6G",
+    "memory.max": (
+        "单会话硬上限：超了先回收文件缓存，压不住才快速 OOM 杀掉整个会话。"
+        "auto = 物理内存 35%（下限 4G）"
+    ),
+    "memory.swap-max": "swap 上限（默认 0 禁 swap，防止刷盘拖满 SSD IO）",
     "memory.slice": "所有会话共同归入的 systemd slice，兜总量",
     "memory.user": "systemd-run 是否走 --user（一般 true）",
-    "memory.slice-high": "总量软限（所有 atm 会话合计）：auto = 物理内存 50%，或写死如 24G",
-    "memory.slice-max": "总量硬限：auto = 物理内存 65%，或写死如 31G",
+    "memory.slice-high": (
+        "总量软限（所有 atm 会话合计）：auto 默认 infinity（防磁盘颠簸），或手写如 24G"
+    ),
+    "memory.slice-max": "总量硬限：auto = 物理内存 65%（下限 2G），或手写如 31G",
     "keys.conf-path": "安装的 tmux 配置路径；空串 = ~/.tmux.conf",
     "keys.pick": "prefix + 这个键唤出选择器（大写 = 只看当前目录）。单个小写字母",
     "keys.sidebar": "prefix + 这个键开关侧栏（大写 = 把当前格子收进后台）。单个小写字母",

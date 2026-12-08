@@ -176,12 +176,13 @@ Enabling tmux options still applies them live. Disabling an option removes atm's
 
 ```bash
 atm config                     # interactive editor: ↑↓ pick a key, Enter edit/toggle, s save, ? help; a right-hand panel explains the selected key (format, default, env var, source) in the UI language (atm config --show for plain text)
-atm config memory.high 4G      # soft cap: throttle + reclaim, never kills. Default auto = 80% of max
+atm config memory.high 4G      # soft cap: optional throttle; default auto = infinity (avoids code-page disk thrashing on anonymous heaps)
+atm config memory.swap-max 0   # swap cap: default 0 disables swap to prevent SSD/swap.vhdx IO thrashing
 atm config keys.pick s         # picker key (uppercase = current dir only); keys.sidebar, keys.health, keys.popup-width/-height too. Saving rebinds the running server
 atm config tmux.mouse true     # common tmux options: mouse / focus-events / history-limit / base-index / renumber-windows / pane-titles → own block in ~/.tmux.conf, applied live. If your own lines set the same option, atm names them with line numbers instead of silently losing to them
 atm config tmux.pane-titles top      # show live AI session titles on each pane border: off | top | bottom (legacy true/false compatible; use bottom on tmux 3.6 to avoid tmux/tmux#4715 horizontal border drag bug)
 atm config tmux.extended-keys false  # extended keys are on by default (Shift+Enter etc.); this turns them off
-atm config memory.slice-high 20G  # aggregate slice numbers (default auto = 50% / 65% of RAM); the unit atm wrote is rewritten + daemon-reload
+atm config memory.slice-high 20G  # aggregate slice numbers (default auto = infinity / 65% of RAM, swap 0); the unit atm wrote is rewritten + daemon-reload
 atm config memory.max 8G       # hard cap: kills the whole session scope (children included). Default auto = 35% of RAM, floor 4G
 atm claude --resume <id>       # launches claude inside that cgroup; args pass through untouched
 claude                         # no prefix = native, no limits at all

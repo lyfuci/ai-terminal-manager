@@ -104,21 +104,34 @@ def size_notice(entry: SessionEntry) -> str:
 # 进程活着、不报错、慢到像卡死。48G 内存的机器上不明显（回收几乎免费），
 # 小内存机器上直接不可用。
 #
-# 现在的分工才是对的：
-#   - **slice 总量**（guard.py，物理内存 50% / 65%）才是「防机器整体死掉」的那一层；
-#   - **单会话 Max** 只负责挑替死鬼 —— 让一个会话去死，而不是全部一起死；
-#   - **单会话 High** 贴在 Max 下面（80%），只在真失控时介入，不碰正常工作集。
-# 所以两个数都默认 "auto"，按物理内存算（见 suggested_session_limits）。
+# ⚠ 2026-12-07 修正默认软限与 swap 策略，别再退回有限 MemoryHigh + 非零 swap：
+# AI CLI（claude / codex / agy 等）的工作集主要是**不可换出的匿名堆** + 上百 MB 可执行代码页。
+# - 当 MemorySwapMax=0 或系统 SwapTotal=0（如 WSL swap=0）时，匿名堆无法换出；
+#   一旦匿名堆跨过有限的 MemoryHigh，MemoryHigh 永不杀进程、又压不下去，内核只能陷入死循环：
+#   无限驱逐进程自身的可执行代码页 → 下一条指令缺页从磁盘（WSL 的 ext4.vhdx）重读 → 再次超限驱逐，
+#   把磁盘读到 100%、进程卡死（[D/RECL/HIGH/MEM/IO]），反而挡住了 MemoryMax 的快速 OOM。
+# - 即使机器有 swap 且给了 512M/1G 小配额，一旦写满同样进入上述代码页颠簸，且 WSL 的 swap.vhdx
+#   在宿主 SSD 上，只要写 swap 就会打满磁盘 IO。
+# - 相反，只设 MemoryMax + MemorySwapMax=0 + MemoryHigh=infinity 时：
+#   日常零节流、零 swap 写入、零代码页颠簸；遇到临时文件缓存尖峰，Linux 在触发 OOM 前本就会先
+#   干净回收可丢弃的 page cache；只有真实匿名堆失控撞上 MemoryMax 时才在 <1s 内 OOM 杀掉
+#   单个失控进程，保住整机、磁盘与 tmux 里的其他会话。
+#
+# 现在的分工：
+#   - **MemoryHigh（单会话 & slice）**：auto 默认解析为 "infinity"（仍支持用户手动设数值）；
+#   - **MemorySwapMax（单会话 & slice）**：默认 "0"，禁止向磁盘刷 swap；
+#   - **slice MemoryMax**（guard.py，物理内存 65%）：防所有 AI 会话合计拖死整机；
+#   - **单会话 MemoryMax**（物理内存 35%，下限 4G）：挑单个失控会话兜底。
 DEFAULT_MEMORY_HIGH = "auto"
 DEFAULT_MEMORY_MAX = "auto"
-# 读不到 /proc/meminfo 时的退路。宁松不紧：松了还有 slice 兜总量，紧了就是上面那个 bug。
-FALLBACK_MEMORY_HIGH = "6G"
+# 读不到 /proc/meminfo 时的退路。
+FALLBACK_MEMORY_HIGH = "infinity"
 FALLBACK_MEMORY_MAX = "8G"
-# swap 单独限死：WSL 的 swap.vhdx 在 Windows 文件系统上，一旦开始刷就是宿主 SSD 100%。
-DEFAULT_MEMORY_SWAP_MAX = "512M"
+# 默认禁 swap：WSL 的 swap.vhdx 在宿主 SSD 上，且小配额写满后仍会触发代码页颠簸。
+DEFAULT_MEMORY_SWAP_MAX = "0"
 
-# 单会话 Max 取物理内存的这个比例（下限 4G）；High 取 Max 的 80%。
-# 比 slice 的 50% 小得多是故意的：单会话闸门不是总量控制，总量归 slice。
+# 单会话 Max 取物理内存的这个比例（下限 4G）。
+# 比 slice 的 65% 小得多是故意的：单会话闸门只挑替死鬼，总量归 slice。
 SESSION_MAX_RATIO = 0.35
 SESSION_MIN_MAX_GIB = 4
 SESSION_HIGH_OF_MAX = 0.8
@@ -135,25 +148,53 @@ def total_memory_bytes(meminfo: Path = Path("/proc/meminfo")) -> int | None:
     return None
 
 
+def swap_total_bytes(meminfo: Path = Path("/proc/meminfo")) -> int | None:
+    """系统 SwapTotal，字节。读不到返回 None；0 表示无 swap（如 WSL swap=0）。"""
+    try:
+        for line in meminfo.read_text(encoding="utf-8").splitlines():
+            if line.startswith("SwapTotal:"):
+                return int(line.split()[1]) * 1024
+    except (OSError, ValueError, IndexError):
+        pass
+    return None
+
+
+def is_zero_size(value: str) -> bool:
+    """判断 systemd 大小写法（如 "0" / "0M" / "0.0G"）是否为 0 字节。"""
+    s = str(value).strip()
+    if not s or s.lower() == "infinity":
+        return False
+    num = s[:-1] if s[-1].upper() in ("K", "M", "G", "T") else s
+    try:
+        return float(num) == 0.0
+    except ValueError:
+        return False
+
+
 def suggested_session_limits(total_bytes: int) -> tuple[str, str]:
-    """(MemoryHigh, MemoryMax)，单个会话，按 GiB 取整。"""
+    """(MemoryHigh, MemoryMax)，单个会话，按 GiB 取整。
+
+    默认放开软限（infinity）防匿名堆触发代码页磁盘颠簸，仅保留硬限 MemoryMax。
+    """
     gib = 1 << 30
     hard = max(SESSION_MIN_MAX_GIB, round(total_bytes * SESSION_MAX_RATIO / gib))
-    soft = max(1, round(hard * SESSION_HIGH_OF_MAX))
-    return f"{soft}G", f"{hard}G"
+    return "infinity", f"{hard}G"
 
 
 def resolve_session_limits(
     high: str, max_: str, *, total_bytes: int | None = None
 ) -> tuple[str, str]:
-    """把 "auto" 换成具体数字。写死的值原样返回，两个可以独立设。"""
+    """把 "auto" 换成具体值。写死的值原样返回，两个可以独立设。"""
     if high != "auto" and max_ != "auto":
         return high, max_
+    resolved_high = "infinity" if high == "auto" else high
+    if max_ != "auto":
+        return resolved_high, max_
     total = total_bytes if total_bytes is not None else total_memory_bytes()
-    auto_high, auto_max = (
+    _, auto_max = (
         suggested_session_limits(total) if total else (FALLBACK_MEMORY_HIGH, FALLBACK_MEMORY_MAX)
     )
-    return (auto_high if high == "auto" else high, auto_max if max_ == "auto" else max_)
+    return resolved_high, auto_max
 
 
 # 上面那些是**单个进程**的闸门，拦的是一个会话自己失控。

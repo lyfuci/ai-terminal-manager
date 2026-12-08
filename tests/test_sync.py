@@ -149,3 +149,23 @@ def test_slice_change_updates_our_unit_but_not_users(
     notes = sync.apply_changes(newer, replace(newer, memory_slice_high="2G"), conf_path=conf)
     assert any("你自己写的" in n for n in notes)
     assert guard.status("atm-ai.slice", units).high == "1G"
+
+
+def test_swap_max_change_syncs_slice_unit(conf: Path, tmp_path: Path, monkeypatch) -> None:
+    units = tmp_path / "units"
+    monkeypatch.setattr(dispatch, "memory_limits_available", lambda: True)
+    monkeypatch.setattr(guard, "unit_dir", lambda: units)
+    monkeypatch.setattr(guard, "_daemon_reload", lambda: None)
+    old = off(memory_slice_max="10G")
+    guard.sync(old, units)
+    assert guard.status("atm-ai.slice", units).swap_max == "0"
+
+    enabled = replace(old, memory_swap_max="512M")
+    notes = sync.apply_changes(old, enabled, conf_path=conf)
+    assert any("MemorySwapMax=1G" in n for n in notes)
+    assert guard.status("atm-ai.slice", units).swap_max == "1G"
+
+    disabled = replace(enabled, memory_swap_max="0")
+    notes = sync.apply_changes(enabled, disabled, conf_path=conf)
+    assert any("MemorySwapMax=0" in n for n in notes)
+    assert guard.status("atm-ai.slice", units).swap_max == "0"

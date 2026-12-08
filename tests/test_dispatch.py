@@ -406,8 +406,9 @@ def test_memory_limit_wraps_command_with_systemd_run() -> None:
     cmd = dispatch_mod.resume_command(make_entry(), dispatch_mod.MemoryLimit())
     line = cmd.shell_line()
     assert "systemd-run --user --scope" in line
-    assert "MemoryHigh=6G" in line  # MemoryLimit() 的字段默认值 = 读不到 meminfo 时的退路
+    assert "MemoryHigh=infinity" in line  # 默认放开软限，避免匿名堆引发代码页磁盘颠簸
     assert "MemoryMax=8G" in line
+    assert "MemorySwapMax=0" in line
     assert line.endswith("claude --resume aaaa-bbbb")
 
 
@@ -447,40 +448,53 @@ def _gib(v: str) -> int:
 
 
 @pytest.mark.parametrize("total_gib", [2, 4, 8, 16, 32, 49, 128])
-def test_high_is_lower_than_max_at_every_machine_size(total_gib: int) -> None:
-    """High 是软限（节流），Max 是硬限（杀）。High 必须更低，否则软限没意义。
-
-    实测依据：会话内存峰值大多是瞬时尖峰（peak→current 回落 60~75%），
-    所以要先给它机会被回收压回去，而不是一超就杀。auto 之后这条要在每种机器尺寸上都成立。
-    """
+def test_auto_high_is_infinity_and_max_is_finite_at_every_machine_size(total_gib: int) -> None:
+    """默认 auto 放开软限（infinity）防代码页磁盘颠簸，同时保留单会话硬限 MemoryMax。"""
     high, max_ = dispatch_mod.suggested_session_limits(total_gib << 30)
-    assert _gib(high) < _gib(max_)
+    assert high == "infinity"
+    assert _gib(max_) >= dispatch_mod.SESSION_MIN_MAX_GIB << 30
 
 
 @pytest.mark.parametrize("total_gib", [1, 2, 4, 8])
 def test_small_machines_get_the_floor_not_a_throttle(total_gib: int) -> None:
-    """2026-09-10 的 bug：软上限低于正常工作集 = 永久限流。
-
-    小机器上按比例算会得出 1G 之类的数，那正是当年 High=2G 的翻版。下限必须兜住。
-    """
-    _high, max_ = dispatch_mod.suggested_session_limits(total_gib << 30)
+    """小机器上按比例算会得出太小的硬限，下限必须兜住，且软限默认放开。"""
+    high, max_ = dispatch_mod.suggested_session_limits(total_gib << 30)
+    assert high == "infinity"
     assert _gib(max_) >= dispatch_mod.SESSION_MIN_MAX_GIB << 30
 
 
 def test_auto_scales_with_ram_and_stays_under_the_slice() -> None:
-    """单会话闸门是「挑替死鬼」，总量归 slice —— 所以单会话 Max 必须明显小于 slice 软限。"""
+    """单会话闸门是「挑替死鬼」，总量归 slice —— 所以单会话 Max 必须明显小于 slice Max。"""
     from atm import guard
 
     total = 48 << 30
-    _high, max_ = dispatch_mod.suggested_session_limits(total)
-    slice_high, _slice_max = guard.suggested_totals(total)
-    assert _gib(max_) < _gib(slice_high)
+    high, max_ = dispatch_mod.suggested_session_limits(total)
+    slice_high, slice_max = guard.suggested_totals(total)
+    assert high == "infinity" and slice_high == "infinity"
+    assert _gib(max_) < _gib(slice_max)
 
 
 def test_meminfo_that_cannot_be_read_is_none(tmp_path) -> None:
     assert dispatch_mod.total_memory_bytes(tmp_path / "nope") is None
+    assert dispatch_mod.swap_total_bytes(tmp_path / "nope") is None
     (tmp_path / "junk").write_text("garbage\n")
     assert dispatch_mod.total_memory_bytes(tmp_path / "junk") is None
+    assert dispatch_mod.swap_total_bytes(tmp_path / "junk") is None
+
+
+def test_swap_total_bytes_and_is_zero_size(tmp_path) -> None:
+    no_swap = tmp_path / "meminfo_zero"
+    no_swap.write_text("MemTotal:       16384000 kB\nSwapTotal:             0 kB\n")
+    assert dispatch_mod.swap_total_bytes(no_swap) == 0
+
+    with_swap = tmp_path / "meminfo_swap"
+    with_swap.write_text("MemTotal:       49330336 kB\nSwapTotal:      16777216 kB\n")
+    assert dispatch_mod.swap_total_bytes(with_swap) == 16777216 * 1024
+
+    for zero in ("0", "0M", "0G", "0.0G"):
+        assert dispatch_mod.is_zero_size(zero) is True
+    for nonzero in ("512M", "1G", "infinity", ""):
+        assert dispatch_mod.is_zero_size(nonzero) is False
 
 
 def test_auto_falls_back_loose_when_meminfo_is_unreadable(monkeypatch) -> None:

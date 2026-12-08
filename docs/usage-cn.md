@@ -168,12 +168,13 @@ ATM_LANG=en atm --help         # 界面语言：跟系统 LC_ALL / LC_MESSAGES /
 
 ```bash
 atm config                     # 交互式编辑器：↑↓ 选键，Enter 改/切换，s 保存，? 帮助；右侧面板按界面语言说明选中项（格式 / 默认 / 环境变量 / 来源）（atm config --show 只打印）
-atm config memory.high 4G      # 软上限：节流 + 回收，不杀。默认 auto = Max 的 80%
+atm config memory.high 4G      # 软上限：可选节流；默认 auto = infinity（防匿名堆触发代码页磁盘颠簸）
+atm config memory.swap-max 0   # swap 上限：默认 0 禁 swap，防止刷盘拖满 SSD IO
 atm config keys.pick s         # 选择器键（大写 = 只看当前目录）；还有 keys.sidebar、keys.health、keys.popup-width/-height。保存即对运行中的 server 重绑
 atm config tmux.mouse true     # tmux 常用选项：mouse / focus-events / history-limit / base-index / renumber-windows / pane-titles → 写进 ~/.tmux.conf 的独立块，立即生效。你自己的行要是也设了同一个选项，atm 会连行号一起报出来，而不是默默被盖掉
 atm config tmux.pane-titles top      # 每格边框常驻显示 AI 会话标题：off | top | bottom（兼容旧 true/false；tmux 3.6 建议用 bottom 避开 tmux/tmux#4715 横线拖不动）
 atm config tmux.extended-keys false  # 组合键默认开（Shift+Enter 等）；这条是关掉
-atm config memory.slice-high 20G  # 总量 slice 的数（默认 auto = 物理内存 50% / 65%）；atm 写的单元会重写 + daemon-reload
+atm config memory.slice-high 20G  # 总量 slice 的数（默认 auto = 软限 infinity / 硬限物理内存 65%，swap=0）；atm 写的单元会重写 + daemon-reload
 atm config memory.max 8G       # 硬上限：杀整个会话 scope（含子进程）。默认 auto = 物理内存 35%，下限 4G
 atm claude --resume <id>       # 在这个 cgroup 里启动 claude；参数原样透传
 claude                         # 不带前缀 = 原生，不套任何限制

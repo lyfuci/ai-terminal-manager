@@ -481,7 +481,7 @@ atm config --reset                # 全部默认
 
 | 段 | 键 | 保存后发生什么 |
 |---|---|---|
-| `[memory]` | `slice-high` / `slice-max`（默认 `auto` = 物理内存 50% / 65%，或写死 `24G`） | atm 写的 `atm-ai.slice` 按新数重写 + `daemon-reload`；你自己写的单元不动 |
+| `[memory]` | `slice-high` / `slice-max` / `swap-max`（默认 `auto` = 软限 `infinity` / 硬限物理内存 65%，`swap-max` 默认 `0`） | atm 写的 `atm-ai.slice` 按新数重写 + `daemon-reload`；你自己写的单元不动 |
 | `[keys]` | `conf-path`（空串 = ~/.tmux.conf）/ `pick`（默认 a）/ `sidebar`（默认 b）/ `popup-width`（80%）/ `popup-height`（70%） | 键位块已装的话重写 + 对运行中的 server 重绑，成功后才解绑旧键；没装就提示先 `atm install` |
 | `[tmux]` | `mouse` / `focus-events` / `history-limit`（0 = 不写）/ `base-index`（0 或 1）/ `renumber-windows` / `pane-titles`（`off` / `top` / `bottom`，默认 `off`，兼容旧布尔 `true`/`false`：设对应方向的 `pane-border-status` 与仅在 AI 格子 `@atm_title` 非空时显示标题的 `pane-border-format`，普通格子只留编号，并在开启时立即同步一次活格子标题）/ `extended-keys`（默认开，需终端支持）/ `extended-keys-format`（默认 `auto`：3.5+ 且探测成功用 `csi-u`，否则不写；空串不接管；显式 `xterm` / `csi-u` 须运行中的 server 版本 3.5+ 且能力探测成功） | 写进 `~/.tmux.conf` **最前面**的独立 marker 块（你后面写的任何一行都能盖掉它）+ 开启的选项对运行中的 server `set -g`；关闭只撤文件设置，运行中的值不动，变更对新 server 生效。全关时整块删掉 |
 | `[harness]` | `commands`（默认空串，逗号分隔的可执行文件名，如 `cursor-agent,aider`；环境变量 `ATM_HARNESS_COMMANDS`） | 允许 `atm <命令> [参数...]` 进同一套 cgroup 内存闸门、在侧栏与 `atm health` 中识别为 AI 进程、并在 `atm doctor` 与 shell 补全里体现；保存前严格校验 ASCII 命令名、去重保序，并拒绝 `atm` 内置子命令名 |
@@ -550,31 +550,39 @@ Pi 的 `Ctrl+J` 换行、Windows/WSL 默认 `Ctrl+Q` follow-up 是可用的回�
 配置文件 `~/.config/atm/config.toml`（尊重 `$XDG_CONFIG_HOME`）。
 **优先级：命令行参数 > 环境变量 > 文件 > 默认**；每个键对应一个环境变量（`memory.high` → `ATM_MEMORY_HIGH`，`memory.swap-max` → `ATM_MEMORY_SWAP_MAX`）。`atm config` 会标出每项的来源，`--json` 给机器读。
 未知的键 / 段、`[memory]` 不是表、值格式不对，都是错误而不是静默忽略。
-其它可设项：`memory.swap-max`（默认 512M，WSL 的 swap 在宿主 SSD 上，别放大）、
+其它可设项：`memory.swap-max`（默认 `0` 禁 swap，防止刷盘拖满 SSD IO）、
 `memory.slice`（默认 `atm-ai.slice`）、`memory.user`（systemd-run 是否走 `--user`，一般 true）。
 
 单次覆盖：`atm pick --mem-high 3G --mem-max 6G`、`atm pick --no-mem-limit`。
 
-### 默认值怎么来的（2026-09-10 修正过一次严重错误）
+### 默认值怎么来的（2026-12-07 改为零磁盘颠簸默认策略）
 
-单会话两个数都默认 **`auto`**，按物理内存算：
+单会话和总量 slice 默认均采用 **`MemoryHigh=infinity` + `MemorySwapMax=0` + 双层 `MemoryMax` 硬限**：
 
 ```
-Max  = 物理内存 × 35%，下限 4G
-High = Max × 80%
+单会话：High = infinity（auto），Max = 物理内存 × 35%（下限 4G），SwapMax = 0
+总量：  High = infinity（auto），Max = 物理内存 × 65%（下限 2G），SwapMax = 0
 ```
 
-| 物理内存 | High | Max | （对比）slice 总量 |
-|---|---|---|---|
-| 8G | 3G | 4G（下限兜住）| 4G / 5G |
-| 16G | 5G | 6G | 8G / 10G |
-| 48G | 13G | 17G | 24G / 31G |
+| 物理内存 | 单会话 High / Max | 总量 slice High / Max |
+|---|---|---|
+| 8G | `infinity` / `4G`（下限兜住） | `infinity` / `5G` |
+| 16G | `infinity` / `6G` | `infinity` / `10G` |
+| 48G | `infinity` / `17G` | `infinity` / `31G` |
 
-也可以写死：`atm config memory.high 6G`。两个键各自独立，只 auto 一个也行。
+仍支持手动写死：`atm config memory.high 6G`、`atm config memory.swap-max 512M`。各键独立生效。
 
-#### 原来错在哪
+#### 为什么不再默认设有限的 `MemoryHigh` 和非零 `MemorySwapMax`
 
-之前两个数写死成 **High=2G / Max=4G**，依据是 8G 机器上 25 个真实会话的 `memory.peak` 分布
+AI CLI（Claude Code / Codex / `agy` 等）的工作集主要是**不可换出的匿名堆**加上数百 MB 的可执行代码页：
+
+- 当系统无 swap（如 WSL `.wslconfig` 设 `swap=0`）或 cgroup `MemorySwapMax=0` 时，匿名堆无法换出。一旦匿名堆跨过有限的 `MemoryHigh`，`MemoryHigh` 永不杀进程、又压不下去，内核只能死循环驱逐程序自身的可执行代码页 → 下一条指令缺页再从磁盘（WSL 的 `ext4.vhdx`）重读 → 再次超限驱逐，导致磁盘读满 100%、系统假死（`[D/RECL/HIGH/MEM/IO]`），反而挡住了 `MemoryMax` 的快速 OOM。
+- 即使系统开了 swap 且给 `512M` / `1G` 小配额，一旦写满同样进入代码页颠簸，且 WSL 的 `swap.vhdx` 也在宿主 SSD 上，写 swap 本身就会打满磁盘 IO。
+- 改为 `MemoryHigh=infinity` + `MemorySwapMax=0` + 双层 `MemoryMax` 后：日常零节流、零 swap 写盘、零代码页颠簸；遇到临时文件缓存（如大仓库 `git`/`rg`），Linux 在触发 `MemoryMax` OOM 前会先干净回收可丢弃的 page cache；只有真实匿名堆失控时才在 `<1s` 内 OOM 杀掉单个失控会话，保住磁盘、tmux server 与其它会话。
+
+#### 历史教训（2026-09-10）
+
+最早两个数写死成 **High=2G / Max=4G**，依据是 8G 机器上 25 个真实会话的 `memory.peak` 分布
 （1G 杀掉 12%、2G 只杀 4%、4G 没有改善，所以「2G 是拐点」）。
 
 **那份分析问的是「设成多少会杀掉多少比例」，答的却是 `MemoryMax` 的问题，却被拿去定了 `MemoryHigh`。**
@@ -593,18 +601,15 @@ scope   current = 2633M      ← 比软上限高出 600M，一直下不来
 进程活着、不报错、`oom_kill` 是 0，慢到像卡死。48G 内存的机器上不明显（空闲内存多，
 回收几乎免费），小内存机器上直接不可用。
 
-#### 现在的分工才是对的
+#### 现在的分工
 
 | 层 | 职责 | 数值 |
 |---|---|---|
-| **slice 总量** | 唯一真正「防机器整体死掉」的一层 | 物理内存 50% / 65% |
-| **单会话 Max** | 挑替死鬼：让一个会话去死，而不是全部一起死 | 物理内存 35%（下限 4G）|
-| **单会话 High** | 贴在 Max 下面，只在真失控时介入，不碰正常工作集 | Max × 80% |
+| **slice 总量 Max** | 唯一真正「防机器整体死掉」的一层，为系统与 tmux 留出 ~35% 物理内存 | 物理内存 65%（下限 2G） |
+| **单会话 Max** | 挑替死鬼：只快速杀掉单个失控会话，不波及整机和其它会话 | 物理内存 35%（下限 4G） |
+| **High & SwapMax** | 默认 `infinity` / `0`，彻底消除无谓的代码页颠簸与 swap 刷盘 | 默认 `infinity` / `0`（可按需手调） |
 
-单会话 Max 比 slice 软限小得多是故意的：它不是总量控制，总量归 slice。
-
-**为什么 High / Max 分开**：实测峰值大多是瞬时尖峰，同一批会话 peak→current 回落 60~75%。
-`MemoryHigh` 只节流 + 强制回收（**不杀**），让尖峰自然压回去；`MemoryMax` 是硬底线。只设 Max 会误杀正常尖峰。
+单会话 Max 比 slice 总量 Max 小得多是故意的：它不是总量控制，总量归 slice。
 
 **内存增长跟「开多久」无关，跟「干多少活」有关**——一个挂了 22h35m 的会话只用 346MB，
 一个 CPU 时间 49 分钟的会话到了 4.7GB。

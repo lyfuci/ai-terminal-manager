@@ -1856,20 +1856,23 @@ def _apply_slice(cfg) -> None:
         print(str(exc))
         return
     high, max_ = guard.resolve_totals(cfg)
+    swap_max = guard.resolve_slice_swap_max(cfg)
     if action == "written":
         print(
-            _("\n已写总量闸门 {path}（MemoryHigh={high} / MemoryMax={max_}）").format(
-                path=path, high=high, max_=max_
-            )
+            _(
+                "\n已写总量闸门 {path}"
+                "（MemoryHigh={high} / MemoryMax={max_} / MemorySwapMax={swap_max}）"
+            ).format(path=path, high=high, max_=max_, swap_max=swap_max)
         )
         print(
             _("所有 atm 启动 / 投递的会话共同受这个总量约束；数在 `atm config` 的 memory.slice-*。")
         )
     elif action == "updated":
         print(
-            _("\n总量闸门 {path} 已按配置更新（MemoryHigh={high} / MemoryMax={max_}）").format(
-                path=path, high=high, max_=max_
-            )
+            _(
+                "\n总量闸门 {path} 已按配置更新"
+                "（MemoryHigh={high} / MemoryMax={max_} / MemorySwapMax={swap_max}）"
+            ).format(path=path, high=high, max_=max_, swap_max=swap_max)
         )
     elif action == "kept-user":
         print(_("\n总量闸门 {path} 是你自己写的，不动。").format(path=path))
@@ -2255,24 +2258,52 @@ def _report_guard() -> bool:
     high, max_ = dispatch_mod.resolve_session_limits(cfg.memory_high, cfg.memory_max)
     auto = _("auto，按物理内存算；") if "auto" in (cfg.memory_high, cfg.memory_max) else ""
     print(
-        _("  单会话: MemoryHigh={high} MemoryMax={max_}（{auto}atm claude / 投递时套）").format(
-            high=high, max_=max_, auto=auto
-        )
+        _(
+            "  单会话: MemoryHigh={high} MemoryMax={max_} MemorySwapMax={swap_max}"
+            "（{auto}atm claude / 投递时套）"
+        ).format(high=high, max_=max_, swap_max=cfg.memory_swap_max, auto=auto)
     )
     st = guard.status(cfg.memory_slice)
+    exp_high, exp_max = guard.resolve_totals(cfg)
+    exp_swap = guard.resolve_slice_swap_max(cfg)
     if st.exists:
         who = _("atm 写的") if st.ours else _("用户自己的")
+        swap_part = f" MemorySwapMax={st.swap_max}" if st.swap_max is not None else ""
         print(
-            _("  总量 {st_name}: MemoryHigh={st_high} MemoryMax={st_max}（{who}）").format(
-                st_name=st.name, st_high=st.high, st_max=st.max, who=who
+            _(
+                "  总量 {st_name}: MemoryHigh={st_high} MemoryMax={st_max}{swap_part}（{who}）"
+            ).format(
+                st_name=st.name,
+                st_high=st.high,
+                st_max=st.max,
+                swap_part=swap_part,
+                who=who,
             )
         )
+        if st.ours and (st.high, st.max, st.swap_max) != (exp_high, exp_max, exp_swap):
+            print(
+                _(
+                    "  ⚠ 总量单元与当前配置/默认策略不一致（期望 MemoryHigh={high}"
+                    " MemoryMax={max_} MemorySwapMax={swap_max}）—— 跑 atm install 同步更新"
+                ).format(high=exp_high, max_=exp_max, swap_max=exp_swap)
+            )
     else:
         print(
             _(
                 "  总量 {st_name}: ❌ 单元不存在 —— systemd "
                 "会建一个无限制的同名 slice，总量闸门形同虚设。跑 atm install 补上"
             ).format(st_name=st.name)
+        )
+    no_swap = dispatch_mod.swap_total_bytes() == 0 or dispatch_mod.is_zero_size(cfg.memory_swap_max)
+    finite_high = high.lower() != "infinity" or (
+        st.exists and st.high is not None and st.high.lower() != "infinity"
+    )
+    if no_swap and finite_high:
+        print(
+            _(
+                "  ⚠ 当前无 swap 但设置了有限 MemoryHigh："
+                "匿名堆超限时可能反复驱逐代码页导致磁盘 IO 100%，建议改为 auto / infinity"
+            )
         )
     print(_("  直接敲 claude / codex 不受以上任何限制；要限就用 atm claude / atm codex"))
     _report_pressure(cfg.memory_slice)
