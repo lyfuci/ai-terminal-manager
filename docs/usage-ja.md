@@ -172,12 +172,13 @@ tmux オプションの有効化は引き続き即時適用する。無効化は
 
 ```bash
 atm config                     # 対話エディタ：↑↓ でキー選択、Enter で編集/切替、s で保存、? でヘルプ；右パネルが選択中の項目を表示言語で説明（形式 / デフォルト / 環境変数 / 由来）（atm config --show は表示のみ）
-atm config memory.high 4G      # ソフト上限：スロットリング + 回収、殺さない。既定 auto = Max の 80%
+atm config memory.high 4G      # ソフト上限：任意のスロットリング。既定 auto = infinity（匿名ヒープでのコードページ退避によるディスクスラッシングを防止）
+atm config memory.swap-max 0   # swap 上限：既定 0 で swap 無効（SSD / swap.vhdx の IO 張り付きを防止）
 atm config keys.pick s         # ピッカーキー（大文字 = 現在のディレクトリのみ）；keys.sidebar、keys.health、keys.popup-width/-height も。保存で実行中の server に再割り当て
 atm config tmux.mouse true     # tmux 共通オプション：mouse / focus-events / history-limit / base-index / renumber-windows / pane-titles → ~/.tmux.conf に独立ブロック、即時適用。あなた自身の行が同じオプションを設定していれば、黙って負けるのではなく行番号付きで報告する
 atm config tmux.pane-titles top      # 各ペイン枠にリアルタイムの AI セッションタイトルを表示：off | top | bottom（旧 true/false 互換；tmux 3.6 では tmux/tmux#4715 回避のため bottom 推奨）
 atm config tmux.extended-keys false  # 拡張キーは既定で有効（Shift+Enter など）。これは無効化
-atm config memory.slice-high 20G  # 合計 slice の数値（デフォルト auto = 物理メモリの 50% / 65%）；atm が書いたユニットを書き直し + daemon-reload
+atm config memory.slice-high 20G  # 合計 slice の数値（既定 auto = ソフト infinity / ハード物理メモリの 65%、swap 0）；atm が書いたユニットを書き直し + daemon-reload
 atm config memory.max 8G       # ハード上限：セッションの scope 全体（子プロセス含む）を kill。既定 auto = 物理メモリの 35%・下限 4G
 atm claude --resume <id>       # その cgroup 内で claude を起動；引数はそのまま透過
 claude                         # プレフィックスなし = ネイティブ、制限なし

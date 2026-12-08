@@ -37,7 +37,13 @@ _KEY_FIELDS = (
     "keys_popup_width",
     "keys_popup_height",
 )
-_SLICE_FIELDS = ("memory_slice", "memory_slice_high", "memory_slice_max", "memory_user")
+_SLICE_FIELDS = (
+    "memory_slice",
+    "memory_slice_high",
+    "memory_slice_max",
+    "memory_swap_max",
+    "memory_user",
+)
 _RESTORE_FIELDS = ("restore_on_boot",)
 
 
@@ -226,13 +232,18 @@ def _sync_slice(cfg: config_mod.Config) -> list[str]:
     except OSError as exc:
         return [_("总量闸门单元没写：{exc}").format(exc=exc)]
     high, max_ = guard.resolve_totals(cfg)
+    swap_max = guard.resolve_slice_swap_max(cfg)
     if action in ("written", "updated"):
         return [
-            _("总量闸门 {path} 已{verb}：MemoryHigh={high} / MemoryMax={max_}").format(
+            _(
+                "总量闸门 {path} 已{verb}：MemoryHigh={high} / MemoryMax={max_} / "
+                "MemorySwapMax={swap_max}"
+            ).format(
                 path=path,
                 verb=_("写入") if action == "written" else _("更新"),
                 high=high,
                 max_=max_,
+                swap_max=swap_max,
             )
         ]
     if action == "kept-user":

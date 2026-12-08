@@ -312,10 +312,18 @@ def test_config_command_rejects_garbage(cfg_path: Path, capsys) -> None:
 
 def test_suggested_totals_scale_with_ram() -> None:
     gib = 1 << 30
-    assert guard.suggested_totals(8 * gib) == ("4G", "5G")  # 和 8 月手写的那份一致
-    assert guard.suggested_totals(48 * gib) == ("24G", "31G")
-    high, max_ = guard.suggested_totals(1 * gib)
-    assert int(high[:-1]) < int(max_[:-1])  # 再小也保证 High < Max
+    assert guard.suggested_totals(8 * gib) == ("infinity", "5G")
+    assert guard.suggested_totals(16 * gib) == ("infinity", "10G")
+    assert guard.suggested_totals(48 * gib) == ("infinity", "31G")
+    assert guard.suggested_totals(1 * gib) == ("infinity", "2G")
+
+
+def test_resolve_slice_swap_max() -> None:
+    assert guard.resolve_slice_swap_max(config.Config()) == "0"
+    assert guard.resolve_slice_swap_max(config.Config(memory_swap_max="0M")) == "0"
+    assert guard.resolve_slice_swap_max(config.Config(memory_swap_max="512M")) == "1G"
+    assert guard.resolve_slice_swap_max(config.Config(memory_swap_max="2G")) == "2G"
+    assert guard.resolve_slice_swap_max(config.Config(memory_swap_max="infinity")) == "infinity"
 
 
 def test_slice_install_writes_once_and_never_overwrites(tmp_path: Path, monkeypatch) -> None:
@@ -323,12 +331,58 @@ def test_slice_install_writes_once_and_never_overwrites(tmp_path: Path, monkeypa
     path, written = guard.install("atm-ai.slice", tmp_path, total_bytes=16 << 30)
     assert written and path.exists()
     st = guard.status("atm-ai.slice", tmp_path)
-    assert st.ours and st.high == "8G" and st.max == "10G"
+    assert st.ours and st.high == "infinity" and st.max == "10G" and st.swap_max == "0"
 
     path.write_text("[Slice]\nMemoryHigh=1G\n", encoding="utf-8")  # 用户手改
     _, written_again = guard.install("atm-ai.slice", tmp_path, total_bytes=16 << 30)
     assert not written_again
     assert guard.status("atm-ai.slice", tmp_path).high == "1G"
+
+
+def test_slice_sync_upgrades_legacy_finite_high_and_swap(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(guard, "_daemon_reload", lambda: None)
+    legacy = tmp_path / "atm-ai.slice"
+    legacy.write_text(
+        guard.unit_text(high="24G", max_="31G", swap_max="1G"),
+        encoding="utf-8",
+    )
+    path, action = guard.sync(config.Config(), tmp_path, total_bytes=48 << 30)
+    assert path == legacy and action == "updated"
+    st = guard.status("atm-ai.slice", tmp_path)
+    assert st.high == "infinity" and st.max == "31G" and st.swap_max == "0"
+
+
+def test_doctor_warns_on_stale_slice_and_finite_high_without_swap(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    monkeypatch.setenv("ATM_CONFIG", str(tmp_path / "config.toml"))
+    monkeypatch.setattr(dispatch, "memory_limits_available", lambda: True)
+    monkeypatch.setattr(dispatch, "total_memory_bytes", lambda *a, **kw: 16 << 30)
+    monkeypatch.setattr(dispatch, "swap_total_bytes", lambda *a, **kw: 0)
+    monkeypatch.setattr(dispatch, "scope_pressure", lambda *a, **kw: [])
+    monkeypatch.setattr(guard, "unit_dir", lambda: tmp_path)
+    monkeypatch.setattr(guard, "total_memory_bytes", lambda *a, **kw: 16 << 30)
+
+    # 1. 新默认配置 + 已同步的 slice：不告警
+    (tmp_path / "atm-ai.slice").write_text(
+        guard.unit_text(high="infinity", max_="10G", swap_max="0"),
+        encoding="utf-8",
+    )
+    cli._report_guard()
+    out = capsys.readouterr().out
+    assert "MemoryHigh=infinity MemoryMax=6G MemorySwapMax=0" in out
+    assert "MemoryHigh=infinity MemoryMax=10G MemorySwapMax=0" in out
+    assert "⚠" not in out
+
+    # 2. 旧版 atm 写的有限 MemoryHigh slice：提示同步更新并告警无 swap 风险
+    (tmp_path / "atm-ai.slice").write_text(
+        guard.unit_text(high="8G", max_="10G", swap_max="1G"),
+        encoding="utf-8",
+    )
+    cli._report_guard()
+    out = capsys.readouterr().out
+    assert "不一致" in out and "atm install" in out
+    assert "代码页" in out
 
 
 def test_slice_remove_only_touches_ours(tmp_path: Path, monkeypatch) -> None:

@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import config as config_mod
-from .dispatch import total_memory_bytes  # slice 和单会话闸门共用同一份读法
+from .dispatch import is_zero_size, total_memory_bytes  # slice 和单会话闸门共用同一份读法
 from .i18n import _
 
 __all__ = ["total_memory_bytes"]  # 重导出，历史调用方按 guard.total_memory_bytes 用
@@ -30,6 +30,9 @@ __all__ = ["total_memory_bytes"]  # 重导出，历史调用方按 guard.total_m
 HEADER = "# 由 atm install 生成；atm uninstall 会删掉它。手改无妨，但请去掉这一行，否则会被卸载。"
 HIGH_RATIO = 0.50
 MAX_RATIO = 0.65
+FALLBACK_SLICE_HIGH = "infinity"
+FALLBACK_SLICE_MAX = "5G"
+DEFAULT_SLICE_SWAP_MAX = "0"
 
 
 def unit_dir() -> Path:
@@ -39,23 +42,36 @@ def unit_dir() -> Path:
 
 
 def suggested_totals(total_bytes: int) -> tuple[str, str]:
-    """(MemoryHigh, MemoryMax)，按 GiB 取整，最小 1G。"""
+    """(MemoryHigh, MemoryMax)，按 GiB 取整；默认软限为 infinity，硬限最小 2G。"""
     gib = 1 << 30
-    high = max(1, round(total_bytes * HIGH_RATIO / gib))
-    hard = max(high + 1, round(total_bytes * MAX_RATIO / gib))
-    return f"{high}G", f"{hard}G"
+    hard = max(2, round(total_bytes * MAX_RATIO / gib))
+    return "infinity", f"{hard}G"
 
 
 def resolve_totals(cfg: config_mod.Config, *, total_bytes: int | None = None) -> tuple[str, str]:
-    """配置里的 slice-high / slice-max；"auto" 用物理内存按比例算。"""
+    """配置里的 slice-high / slice-max；"auto" 软限为 infinity，硬限按物理内存 65% 算。"""
+    high = "infinity" if cfg.memory_slice_high == "auto" else cfg.memory_slice_high
+    if cfg.memory_slice_max != "auto":
+        return high, cfg.memory_slice_max
     total = total_bytes if total_bytes is not None else total_memory_bytes()
-    auto_high, auto_max = suggested_totals(total) if total else ("4G", "5G")
-    high = auto_high if cfg.memory_slice_high == "auto" else cfg.memory_slice_high
-    max_ = auto_max if cfg.memory_slice_max == "auto" else cfg.memory_slice_max
-    return high, max_
+    _, auto_max = suggested_totals(total) if total else (FALLBACK_SLICE_HIGH, FALLBACK_SLICE_MAX)
+    return high, auto_max
 
 
-def unit_text(*, high: str, max_: str, swap_max: str = "1G") -> str:
+def resolve_slice_swap_max(cfg: config_mod.Config) -> str:
+    """总量 slice 的 MemorySwapMax：默认 0 禁 swap；显式开 swap 时不低于 1G 和单会话值。"""
+    raw = cfg.memory_swap_max.strip()
+    if is_zero_size(raw):
+        return "0"
+    if raw.lower() == "infinity":
+        return "infinity"
+    session_bytes = config_mod.size_to_bytes(raw)
+    if session_bytes is not None and session_bytes > (1 << 30):
+        return raw
+    return "1G"
+
+
+def unit_text(*, high: str, max_: str, swap_max: str = DEFAULT_SLICE_SWAP_MAX) -> str:
     return (
         "\n".join(
             (
@@ -66,7 +82,7 @@ def unit_text(*, high: str, max_: str, swap_max: str = "1G") -> str:
                 "",
                 "[Slice]",
                 "MemoryAccounting=yes",
-                _("# 软限：超了强回收 + 节流，不杀。"),
+                _("# 软限：默认 infinity（避免匿名堆触发代码页反复读写磁盘）；可手动改数值。"),
                 f"MemoryHigh={high}",
                 _("# 硬限：到这里才杀。宁可掉一个会话，也不要整机冻死。"),
                 f"MemoryMax={max_}",
@@ -85,13 +101,14 @@ class SliceStatus:
     ours: bool
     high: str | None
     max: str | None
+    swap_max: str | None = None
 
 
 def status(slice_name: str, directory: Path | None = None) -> SliceStatus:
     path = (directory or unit_dir()) / slice_name
     exists = path.exists()
     ours = False
-    high = max_ = None
+    high = max_ = swap_max = None
     if exists:
         try:
             text = path.read_text(encoding="utf-8")
@@ -103,7 +120,9 @@ def status(slice_name: str, directory: Path | None = None) -> SliceStatus:
                 high = line.split("=", 1)[1]
             elif line.startswith("MemoryMax="):
                 max_ = line.split("=", 1)[1]
-    return SliceStatus(slice_name, path, exists, ours, high, max_)
+            elif line.startswith("MemorySwapMax="):
+                swap_max = line.split("=", 1)[1]
+    return SliceStatus(slice_name, path, exists, ours, high, max_, swap_max)
 
 
 def install(
@@ -113,20 +132,23 @@ def install(
     total_bytes: int | None = None,
     high: str | None = None,
     max_: str | None = None,
+    swap_max: str = DEFAULT_SLICE_SWAP_MAX,
 ) -> tuple[Path, bool]:
     """写单元文件。已存在就**不动**（用户可能手调过），返回 (path, written)。
 
-    high / max_ 不给就按物理内存比例算。要「按配置更新已有的」用 sync()。
+    high / max_ 不给就按默认策略算。要「按配置更新已有的」用 sync()。
     """
     path = (directory or unit_dir()) / slice_name
     if path.exists():
         return path, False
     if high is None or max_ is None:
         total = total_bytes if total_bytes is not None else total_memory_bytes()
-        auto_high, auto_max = suggested_totals(total) if total else ("4G", "5G")
+        auto_high, auto_max = (
+            suggested_totals(total) if total else (FALLBACK_SLICE_HIGH, FALLBACK_SLICE_MAX)
+        )
         high, max_ = high or auto_high, max_ or auto_max
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(unit_text(high=high, max_=max_), encoding="utf-8")
+    path.write_text(unit_text(high=high, max_=max_, swap_max=swap_max), encoding="utf-8")
     _reload_after_write()
     return path, True
 
@@ -157,15 +179,18 @@ def sync(
     """
     require_user_manager(cfg)
     high, max_ = resolve_totals(cfg, total_bytes=total_bytes)
+    swap_max = resolve_slice_swap_max(cfg)
     st = status(cfg.memory_slice, directory)
     if not st.exists:
-        path, _written = install(cfg.memory_slice, directory, high=high, max_=max_)
+        path, _written = install(
+            cfg.memory_slice, directory, high=high, max_=max_, swap_max=swap_max
+        )
         return path, "written"
     if not st.ours:
         return st.path, "kept-user"
-    if (st.high, st.max) == (high, max_):
+    if (st.high, st.max, st.swap_max) == (high, max_, swap_max):
         return st.path, "unchanged"
-    st.path.write_text(unit_text(high=high, max_=max_), encoding="utf-8")
+    st.path.write_text(unit_text(high=high, max_=max_, swap_max=swap_max), encoding="utf-8")
     _reload_after_write()
     return st.path, "updated"
 
@@ -177,25 +202,31 @@ def describe_plan(cfg: config_mod.Config, directory: Path | None = None) -> str:
     except UnsupportedManager as exc:
         return str(exc)
     high, max_ = resolve_totals(cfg)
+    swap_max = resolve_slice_swap_max(cfg)
     st = status(cfg.memory_slice, directory)
     if st.exists and not st.ours:
         return _(
             "总量闸门 {st_path} 是你自己写的（MemoryHigh={st_high} / MemoryMax={st_max}），不动。"
         ).format(st_path=st.path, st_high=st.high, st_max=st.max)
-    if st.exists and (st.high, st.max) == (high, max_):
-        return _("总量闸门 {st_path} 已是 MemoryHigh={high} / MemoryMax={max_}，不动。").format(
-            st_path=st.path, high=high, max_=max_
-        )
-    how = (
-        _("物理内存 {v0}G 的 50% / 65%").format(v0=(total_memory_bytes() or 0) >> 30)
-        if "auto" in (cfg.memory_slice_high, cfg.memory_slice_max)
-        else _("来自 atm config memory.slice-high / slice-max")
-    )
+    if st.exists and (st.high, st.max, st.swap_max) == (high, max_, swap_max):
+        return _(
+            "总量闸门 {st_path} 已是 MemoryHigh={high} / MemoryMax={max_} / "
+            "MemorySwapMax={swap_max}，不动。"
+        ).format(st_path=st.path, high=high, max_=max_, swap_max=swap_max)
+    ram_gib = (total_memory_bytes() or 0) >> 30
+    if cfg.memory_slice_high == "auto" and cfg.memory_slice_max == "auto":
+        how = _("默认放开软限防磁盘颠簸，硬限取物理内存 {v0}G 的 65%").format(v0=ram_gib)
+    elif cfg.memory_slice_max == "auto":
+        how = _("软限来自配置，硬限取物理内存 {v0}G 的 65%").format(v0=ram_gib)
+    elif cfg.memory_slice_high == "auto":
+        how = _("软限默认 infinity，硬限来自配置")
+    else:
+        how = _("来自 atm config memory.slice-high / slice-max")
     verb = _("将更新总量闸门") if st.exists else _("将写入总量闸门")
     return _(
-        "{verb} {st_path}：MemoryHigh={high} / MemoryMax={max_}（{how}），"
-        "然后 systemctl --user daemon-reload。"
-    ).format(verb=verb, st_path=st.path, high=high, max_=max_, how=how)
+        "{verb} {st_path}：MemoryHigh={high} / MemoryMax={max_} / "
+        "MemorySwapMax={swap_max}（{how}），然后 systemctl --user daemon-reload。"
+    ).format(verb=verb, st_path=st.path, high=high, max_=max_, swap_max=swap_max, how=how)
 
 
 def remove(slice_name: str, directory: Path | None = None) -> bool:
