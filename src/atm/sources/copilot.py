@@ -34,6 +34,9 @@ _MAX_RECORDS = 128
 _MAX_YAML_BYTES = 64 * 1024
 _ID_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 _YAML_NULLS = frozenset({"null", "~"})
+_ONE_SHOT_MODES = frozenset(
+    {"noninteractive", "non-interactive", "headless", "print", "prompt", "exec"}
+)
 
 
 def default_root() -> Path:
@@ -87,6 +90,7 @@ def parse(ref: FileRef) -> SessionEntry | None:
     ws_updated_at = _parse_timestamp(workspace.get("updated_at"))
     first_prompt = ""
     saw_event = False
+    one_shot = False
 
     for index, event in enumerate(iter_head_records(ref.path)):
         if index >= _MAX_RECORDS:
@@ -106,6 +110,10 @@ def parse(ref: FileRef) -> SessionEntry | None:
                     cwd = _as_str(context.get("cwd"))
             if created_at is None:
                 created_at = _parse_timestamp(data.get("startTime"))
+            if data.get("interactive") is False or _as_str(data.get("mode")).lower() in (
+                _ONE_SHOT_MODES
+            ):
+                one_shot = True
 
         elif kind == "user.message" and not first_prompt and data.get("parentToolCallId") is None:
             content = _as_str(data.get("content"))
@@ -152,6 +160,7 @@ def parse(ref: FileRef) -> SessionEntry | None:
         size_bytes=ref.size_bytes,
         name=name or None,
         raw_name=raw_name or None,
+        one_shot=one_shot,
     )
 
 

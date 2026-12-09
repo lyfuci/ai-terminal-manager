@@ -139,6 +139,7 @@ atm swap %7                                # 在哪格里跑就把 %7 换进哪�
 atm swap %7 --into %3                      # 指定换进 %3
 atm park [%7]                              # 收进 bg（默认当前 pane）
 atm prune [-n]                             # 关掉 bg 里空闲的 shell 格子（-n 只看不关）
+atm cleanup [--archive|--delete] [-n] [-y] # 预览 / 归档 / 删除文件型一次性会话（默认仅预览；--delete 默认保护最近 7d）
 ```
 
 几条实测过的边界（tmux 3.6，`research/experiments/2026-09-02-sidebar-swap/`，22 项全过）：
@@ -688,12 +689,13 @@ scope   current = 2633M      ← 比软上限高出 600M，一直下不来
 - **没有 `type:"summary"` 记录**（抽样 120 个文件的尾部，一条都没有）
 - 只扫 `<project>/<sessionId>.jsonl` **一层**。本机 1459 个 jsonl 里只有 127 个是可 resume 的会话，
   其余 1332 个在 `<sessionId>/{subagents,workflows,tool-results}/` 下，是产物不是会话
+- **一次性调用识别**：记录里的 `entrypoint` 仅含 `sdk` / `sdk-*`（如 `claude -p` 的 `sdk-cli`、Agent SDK 的 `sdk-ts`/`sdk-py`）且头尾未见交互入口（`cli`/`claude-desktop`/`claude-vscode`）时标为 `one_shot=True`；手动 `/rename` 过或后续被交互式 `--resume` 接手的会话永不沉底
 - 恢复：`claude --resume <sessionId>`
 
 **Codex** `~/.codex/sessions/<YYYY>/<MM>/<DD>/rollout-<ts>-<uuid>.jsonl`
 
 - 第 1 行 `type:"session_meta"` 带 `session_id` / `cwd` / `git`（`git` 可能是 `null`）以及 `source` / `originator`
-- **子代理排除与一次性沉底**：`thread_source == "subagent"` 或 `source` 为 `"subagent"` / `{"subagent": ...}` 以及带 `parent_thread_id` / `forked_from_id` 的子代理直接排除；`source in ("exec", "mcp")` 或 `originator == "codex_exec"` 的非交互一次性调用标为 `one_shot=True`，在侧栏 / 选择器 / `atm list` 中统一沉底（不隐藏，仍可检索）
+- **子代理排除与一次性沉底**：`thread_source == "subagent"` 或 `source` 为 `"subagent"` / `{"subagent": ...}` 以及带 `parent_thread_id` / `forked_from_id` 的子代理直接排除；`source in ("exec", "mcp")` 或 `originator in ("codex_exec", "codex-exec", "codex_mcp_server", "codex-mcp-server")` 的非交互一次性调用标为 `one_shot=True`，在侧栏 / 选择器 / `atm list` 中统一沉底（`--no-oneshot` 或 TUI `^F` 可隐藏，`atm cleanup --archive` 可归档到 `archived_sessions/` 且不丢失 CC Switch 用量统计）
 - 标题优先级：老 `session_index.jsonl` 的 `thread_name` → `event_msg`/`user_message`
   → `response_item` role=user → `(untitled)`
 - **`~/.codex/session_index.jsonl` 已经不能当会话列表用**（停更于 2026-08-03，只剩 5 条），
@@ -804,7 +806,7 @@ scope   current = 2633M      ← 比软上限高出 600M，一直下不来
 > ⚠️ **依据 CC Switch 逆向整理的会话布局与上游 CLI 文档编写，未经安装有 `copilot` 的真机语料验证。**
 
 - 同级可选 `workspace.yaml` 存 `id` / `cwd` / `name` / `summary` / `created_at` / `updated_at`（纯标准库解析扁平键值行，零外部依赖）
-- 缺失时回退 `events.jsonl` 头部 `session.start` 与首条主代理 `user.message`（跳过带 `parentToolCallId` 的子代理消息），尾部取最新 `timestamp`
+- 缺失时回退 `events.jsonl` 头部 `session.start` 与首条主代理 `user.message`（跳过带 `parentToolCallId` 的子代理消息），尾部取最新 `timestamp`；`session.start` 显式标出 `interactive: false` 或非交互 `mode` 时标为 `one_shot=True`
 - 恢复：`copilot --resume <id>`（`atm restore` 与标题同步同时兼容 `--resume=<id>`）
 
 **CodeBuddy CLI (`codebuddy`)** `~/.codebuddy/projects/<project>/<sessionId>.jsonl`（来源标记 `CB`，设置 `CODEBUDDY_CONFIG_DIR` 时读 `<dir>/projects`）
@@ -812,10 +814,10 @@ scope   current = 2633M      ← 比软上限高出 600M，一直下不来
 > ⚠️ **依据 CC Switch 逆向整理的会话布局与上游 CLI 文档编写，未经安装有 `codebuddy` 的真机语料验证。**
 
 - 只扫 `<project>/<sessionId>.jsonl` 一层，排除同名子目录下的 `tool-results/` 等衍生文件
-- 标题优先尾部/头部最新 `type:"ai-title"`（`aiTitle`），其次首条非 `providerData.isMeta` 的用户 `message`，队友会话无用户消息时回退首条 `assistant` 消息；无对话内容的纯元信息文件跳过
+- 标题优先尾部/头部最新 `type:"ai-title"`（`aiTitle`），其次首条非 `providerData.isMeta` 的用户 `message`，队友会话无用户消息时回退首条 `assistant` 消息；无对话内容的纯元信息文件跳过；仅含 `sdk`/`sdk-*` 入口或无用户消息的队友会话标为 `one_shot=True`
 - 恢复：`codebuddy --resume <id>`
 
-**所有会话文件一律只读。** 不原地改、不整理、不删。
+**索引与浏览全程只读；仅显式 `atm cleanup` 允许归档或删除文件型一次性会话。** 默认预览不改盘，需显式 `--archive`（仅 Codex，移至 `archived_sessions/` 并尽力同步已存在的 `state_5.sqlite`）或 `--delete`（默认保护最近 7 天，绝不触碰常规会话、手动命名会话或 `opencode`/`agy`/`mcode` 共享 SQLite 库）。
 
 ## 安全
 

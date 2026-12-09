@@ -18,24 +18,25 @@
 | `prefix + B` | 把当前格子收进后台窗口 `bg` —— 进程继续跑，之后从侧栏里还能选回来 |
 | `prefix + m` | **格子状态栏**：每格顶边右侧显示它卡没卡（`✓` / `⚠回收 high 464/s` …），再按一次收起。顶掉的是 tmux 自带的 `m`（标记格子），`M` 不动。换键：`atm config keys.health` |
 
-**浮层里**：打字模糊搜索，`↑↓` / `^N` `^P` 移动，`Tab` 在 全部 / Claude / Codex / Pi / Gemini / opencode / agy / Grok / MCode / Kimi / OMP / Copilot / CodeBuddy 之间循环，`⏎` 选中，`Esc` 取消，`F1` / `?`（搜索框为空时）弹出完整键位表。
+**浮层里**：打字模糊搜索，`↑↓` / `^N` `^P` 移动，`Tab` 在 全部 / Claude / Codex / Pi / Gemini / opencode / agy / Grok / MCode / Kimi / OMP / Copilot / CodeBuddy 之间循环，`^G` 切聚合维度，`^F` 隐藏 / 显示一次性会话，`⏎` 选中，`Esc` 取消，`F1` / `?`（搜索框为空时）弹出完整键位表。
 选中会话后进第二步：列出所有 pane（带忙闲状态）+「新分一个 pane」+「新开 window」+「只打印」。
 
 **侧栏里**：上半段是**正在跑的格子**（选中 → `swap-pane` 换进主格，进程不断），下半段是**历史**
-（选中 → 后台新窗口里 resume 再换进来）。由外部 AI 或脚本发起的一次性 / 非交互调用（如 `codex exec` / MCP、`agy` 无标题一次性调用）
-不会隐藏，但在侧栏、浮层与 `atm list` 中会统一沉底到末尾，以免挤占常用对话。`⏎` 换进主格，`^T` 挑具体换进哪格，`^X` 把选中的收进 `bg`，
-`Tab` 切来源，`^R` 重建索引，`^C` 退出，`F1` / `?` 看完整键位。
+（选中 → 后台新窗口里 resume 再换进来）。由外部 AI 或脚本发起的一次性 / 非交互调用（如 `codex exec` / MCP、`claude -p` / SDK、`agy` 无标题一次性调用、`gemini` subagent/headless、`copilot` 非交互模式、`codebuddy` SDK/队友会话）
+不会隐藏，但在侧栏、浮层与 `atm list` 中会统一沉底到末尾，以免挤占常用对话；按 `^F`（或启动加 `--no-oneshot`）可一键隐藏。`⏎` 换进主格，`^T` 挑具体换进哪格，`^X` 把选中的收进 `bg`，
+`Tab` 切来源，`^F` 隐藏 / 显示一次性会话，`^R` 重建索引，`^C` 退出，`F1` / `?` 看完整键位。
 
 **命令行**同样能用（不在 tmux 里时 `pick` 自动退化成打印命令，`eval "$(atm pick --print)"`）：
 
 ```bash
-atm list -n 20            # 列最近 20 条；--source codex|claude|pi|gemini|opencode|agy|grok|mcode|kimi|omp|copilot|codebuddy 只看一家；--json 喂给别的脚本
-atm pick                  # 交互选会话 → 选目标 pane → 投递
+atm list -n 20            # 列最近 20 条；--source <cli> 只看一家；--no-oneshot / --oneshot-only 过滤一次性会话；--json 喂给别的脚本
+atm pick                  # 交互选会话（--no-oneshot 默认隐藏一次性）→ 选目标 pane → 投递
 atm resume <id前缀>       # 不进 TUI，按 id 直接投
 atm panes                 # 列出所有 tmux pane 及忙闲状态
 atm swap %7 --into %3     # 把 %7 换进 %3
 atm park                  # 当前格子收进 bg
 atm prune -n              # 看看 bg 里有哪些空闲 shell 可以关（去掉 -n 才真关）
+atm cleanup               # 预览待清理的一次性会话（不动磁盘）；--archive 归档 Codex 到 archived_sessions/（CC Switch 仍计入用量）；--delete --older-than 7d 删除超期旧文件
 atm index --rebuild       # 清缓存全量重建
 atm restore               # 重启之后：把上次的会话填回恢复出来的空格子
 atm update                # 升级 atm 自己（识别 uv tool / pipx / pip）；--check 只看不升。镜像没同步到新版时会改直连 PyPI 再试

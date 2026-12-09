@@ -68,6 +68,8 @@ def parse(ref: FileRef) -> SessionEntry | None:
     cwd = ""
     git_branch: str | None = None
     saw_any = False
+    saw_oneshot_ep = False
+    saw_interactive_ep = False
 
     # 文件小到头窗口已经覆盖全文时，就不必再读一次尾部了。
     # 实测 127 个 Claude 会话里 102 个 ≤256KB —— 之前对这 80% 的文件
@@ -80,6 +82,12 @@ def parse(ref: FileRef) -> SessionEntry | None:
         if not head_covers_all and index >= _MAX_RECORDS:
             break
         saw_any = True
+
+        ep_kind = _classify_entrypoint(record.get("entrypoint"))
+        if ep_kind == "oneshot":
+            saw_oneshot_ep = True
+        elif ep_kind == "interactive":
+            saw_interactive_ep = True
 
         if not session_id:
             candidate = record.get("sessionId")
@@ -140,10 +148,12 @@ def parse(ref: FileRef) -> SessionEntry | None:
     # 两者都取**最后一条**。
     # 头窗口没覆盖全文时才需要额外读尾部。
     if not head_covers_all:
-        tail_name, tail_raw_name, tail_title = _scan_tail(ref.path)
+        tail_name, tail_raw_name, tail_title, tail_interactive = _scan_tail(ref.path)
         if tail_name:
             name, raw_name = tail_name, tail_raw_name
         title = tail_title or title
+        if tail_interactive:
+            saw_interactive_ep = True
 
     path = Path(ref.path)
     if not session_id:
@@ -162,15 +172,36 @@ def parse(ref: FileRef) -> SessionEntry | None:
         size_bytes=ref.size_bytes,
         name=name or None,
         raw_name=raw_name or None,
+        one_shot=saw_oneshot_ep and not saw_interactive_ep,
     )
 
 
-def _scan_tail(path: str) -> tuple[str, str, str]:
-    """扫文件尾部，返回 (最后的 custom-title 清洗后, 它的原文, 最后的 ai-title)，没有就是空串。"""
+def _classify_entrypoint(value: object) -> str:
+    """识别 Claude Code 记录的 entrypoint：非交互 `sdk` / `sdk-*` 记为 oneshot。
+
+    实测：交互式终端写 `cli` / `claude-desktop` / `claude-vscode`，
+    `claude -p` 与 Agent SDK 写 `sdk-cli` / `sdk-ts` / `sdk-py`。
+    后续若被交互式 `--resume` 接手，尾部会出现交互 entrypoint，据此取消一次性标记。
+    """
+    if not isinstance(value, str):
+        return ""
+    norm = value.strip().lower()
+    if not norm:
+        return ""
+    if norm == "sdk" or norm.startswith("sdk-"):
+        return "oneshot"
+    return "interactive"
+
+
+def _scan_tail(path: str) -> tuple[str, str, str, bool]:
+    """扫文件尾部，返回 (custom-title 清洗后, 原文, ai-title, 是否见交互 entrypoint)。"""
     name = ""
     raw_name = ""
     title = ""
+    saw_interactive = False
     for record in iter_tail_records(path):
+        if _classify_entrypoint(record.get("entrypoint")) == "interactive":
+            saw_interactive = True
         record_type = record.get("type")
         if record_type == "custom-title":
             candidate = record.get("customTitle")
@@ -181,7 +212,7 @@ def _scan_tail(path: str) -> tuple[str, str, str]:
             candidate = record.get("aiTitle")
             if isinstance(candidate, str) and candidate.strip():
                 title = clean_title(candidate)
-    return name, raw_name, title
+    return name, raw_name, title, saw_interactive
 
 
 def latest_raw_name(path: str) -> str | None:

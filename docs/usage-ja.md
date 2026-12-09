@@ -18,24 +18,25 @@
 | `prefix + B` | 現在の pane をバックグラウンドウィンドウ `bg` に退避——プロセスは動き続け、後でサイドバーから戻せる |
 | `prefix + m` | **ペインのステータス表示**：各 pane の上枠の右に詰まり状態（`✓` / `⚠回収 high 464/s` …）、もう一度押すと消える。tmux 標準の `m`（pane のマーク）を置き換える；`M` はそのまま。キー変更：`atm config keys.health` |
 
-**ポップアップ内**：文字入力であいまい検索、`↑↓` / `^N` `^P` で移動、`Tab` で 全部 / Claude / Codex / Pi / Gemini / opencode / agy / Grok / MCode / Kimi / OMP / Copilot / CodeBuddy を巡回、`⏎` で選択、`Esc` でキャンセル、`F1` / `?`（検索欄が空のとき）でキー一覧。
+**ポップアップ内**：文字入力であいまい検索、`↑↓` / `^N` `^P` で移動、`Tab` で 全部 / Claude / Codex / Pi / Gemini / opencode / agy / Grok / MCode / Kimi / OMP / Copilot / CodeBuddy を巡回、`^G` でグループ切替、`^F` で一時セッションの表示/非表示を切替、`⏎` で選択、`Esc` でキャンセル、`F1` / `?`（検索欄が空のとき）でキー一覧。
 選択後は第二段階：全 pane（忙閑状態付き）+「新しく pane を分割」+「新しい window」+「表示のみ」。
 
 **サイドバー内**：上半分は**実行中の pane**（選択 → `swap-pane` でメインへ、プロセスは継続）、下半分は**履歴**
 （選択 → バックグラウンドの新 window で resume してから入れ替え）。スクリプトや別 AI から呼ばれた一回限り・非対話セッション
-（`codex exec` / MCP や無題の一時 `agy` 呼び出しなど）は削除せず検索可能なまま、サイドバー・ポップアップ・`atm list` の末尾にまとめて配置される。`⏎` でメインへ、`^T` でどの pane に入れるか指定、`^X` で選択中を `bg` に退避、
-`Tab` でソース切替、`^R` でインデックス再構築、`^C` で終了、`F1` / `?` でキー一覧。
+（`codex exec` / MCP、`claude -p` / SDK、無題の一時 `agy`、`gemini` subagent/headless、`copilot` 非対話モード、`codebuddy` SDK/チームメイト実行など）は削除せず検索可能なまま、サイドバー・ポップアップ・`atm list` の末尾にまとめて配置される（`^F` または `--no-oneshot` で非表示切替）。`⏎` でメインへ、`^T` でどの pane に入れるか指定、`^X` で選択中を `bg` に退避、
+`Tab` でソース切替、`^F` で一時セッション表示切替、`^R` でインデックス再構築、`^C` で終了、`F1` / `?` でキー一覧。
 
 **コマンドライン**からも使える（tmux 外では `pick` がコマンド表示に降格：`eval "$(atm pick --print)"`）：
 
 ```bash
-atm list -n 20            # 最近 20 件；--source codex|claude|pi|gemini|opencode|agy|grok|mcode|kimi|omp|copilot|codebuddy で一社のみ；--json で他のスクリプトへ
-atm pick                  # 対話：セッション選択 → 対象 pane 選択 → 投入
+atm list -n 20            # 最近 20 件；--source <cli> で絞り込み；--no-oneshot / --oneshot-only；--json で他のスクリプトへ
+atm pick                  # 対話：セッション選択（--no-oneshot で一時非表示開始）→ 対象 pane 選択 → 投入
 atm resume <idの前方一致>  # TUI なしで id 指定で投入
 atm panes                 # 全 tmux pane と忙閑状態
 atm swap %7 --into %3     # %7 を %3 に入れ替え
 atm park                  # 現在の pane を bg へ
 atm prune -n              # bg の中の閉じられる idle shell を表示（-n を外すと実際に閉じる）
+atm cleanup               # 一時セッションをプレビュー（ファイル変更なし）；--archive で Codex を archived_sessions/ へ移動（CC Switch 集計維持）；--delete --older-than 7d で古いファイルを削除
 atm index --rebuild       # キャッシュを消して全再構築
 atm restore               # 再起動のあと：前回のセッションを空の pane に戻す
 atm update                # atm 自身を更新（uv tool / pipx / pip を判別）；--check は確認のみ。ミラーが遅れていれば PyPI 直結で再試行

@@ -50,6 +50,7 @@ RESERVED_SUBCOMMANDS: frozenset[str] = frozenset(
         "swap",
         "park",
         "prune",
+        "cleanup",
         "health",
         "tune",
         "doctor",

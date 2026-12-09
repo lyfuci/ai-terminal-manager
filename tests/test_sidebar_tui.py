@@ -206,3 +206,17 @@ def test_sidebar_splits_one_shot_history_into_bottom_section(
     ]
     selected = s._selected()
     assert isinstance(selected, ScoredEntry) and selected.entry.id == "exec-1"
+
+    # 清空搜索并按 ^F 切换隐藏一次性分区
+    s._query = ""
+    s._recompute()
+    s._handle_key("\x06", None)
+    assert [r.label for r in s._rows if isinstance(r, SectionHeader)] == ["运行中 3", "历史 1"]
+    assert "隐藏" in s._status
+    s._handle_key("\x06", None)
+    assert [r.label for r in s._rows if isinstance(r, SectionHeader)] == [
+        "运行中 3",
+        "历史 1",
+        "一次性 1",
+    ]
+    assert "显示" in s._status

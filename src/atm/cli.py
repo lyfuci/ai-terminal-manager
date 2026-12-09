@@ -250,6 +250,12 @@ def _restore_mod():
     return restore
 
 
+def _cleanup_mod():
+    from . import cleanup
+
+    return cleanup
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="atm",
@@ -280,6 +286,17 @@ def _build_parser() -> argparse.ArgumentParser:
             "--all",
             action="store_true",
             help=_("连机器生成的一次性调用也列出来（默认隐藏，如 `Below is a conversation log…`）"),
+        )
+        oneshot = p.add_mutually_exclusive_group()
+        oneshot.add_argument(
+            "--no-oneshot",
+            action="store_true",
+            help=_("隐藏一次性 / 非交互会话（如 codex exec、claude -p）"),
+        )
+        oneshot.add_argument(
+            "--oneshot-only",
+            action="store_true",
+            help=_("只看一次性 / 非交互会话"),
         )
 
     p_list = sub.add_parser("list", help=_("列出会话"))
@@ -384,6 +401,11 @@ def _build_parser() -> argparse.ArgumentParser:
         "--width", type=int, default=_sidebar_mod().SIDEBAR_WIDTH, help=_("侧栏宽度（列）")
     )
     p_sidebar.add_argument(
+        "--no-oneshot",
+        action="store_true",
+        help=_("启动时隐藏底部的「一次性」历史分组（^F 可切换）"),
+    )
+    p_sidebar.add_argument(
         "--no-mem-limit", action="store_true", help=_("从侧栏恢复历史时不套内存闸门")
     )
     p_sidebar.add_argument("--mem-high", help=_("默认取 atm config"))
@@ -417,6 +439,55 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p_prune.add_argument("-n", "--dry-run", action="store_true", help=_("只列出来，不关"))
     p_prune.set_defaults(handler=_cmd_prune)
+
+    p_cleanup = sub.add_parser(
+        "cleanup",
+        help=_(
+            "安全归档或清理一次性（one-shot）会话（默认仅预览；Codex 归档不影响 CC Switch 统计）"
+        ),
+        description=_(
+            "atm cleanup                              预览待清理的一次性会话（不动磁盘）\n"
+            "atm cleanup --archive                    归档 Codex 一次性会话到 archived_sessions/\n"
+            "atm cleanup --delete --older-than 7d     删除超过 7 天的文件型一次性会话\n"
+            "atm cleanup --source codex --archive -y  跳过确认直接归档"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    p_cleanup.add_argument(
+        "--source", choices=[s.value for s in Source], help=_("只处理某个 CLI 的会话")
+    )
+    p_cleanup.add_argument("--cwd", help=_("只看这个目录（含子目录）下的会话"))
+    p_cleanup.add_argument("--here", action="store_true", help=_("等价于 --cwd $PWD"))
+    p_cleanup.add_argument("--no-cache", action="store_true", help=_("强制重新解析，不读缓存"))
+    p_cleanup.add_argument(
+        "--all",
+        action="store_true",
+        help=_("把默认隐藏的机器噪音会话也纳入清理候选"),
+    )
+    cleanup_action = p_cleanup.add_mutually_exclusive_group()
+    cleanup_action.add_argument(
+        "--archive",
+        action="store_true",
+        help=_("归档 Codex 一次性会话到 archived_sessions/（CC Switch 仍计入用量）"),
+    )
+    cleanup_action.add_argument(
+        "--delete",
+        action="store_true",
+        help=_("删除文件型一次性会话（默认保护最近 7 天，绝不碰共享 SQLite 库）"),
+    )
+    p_cleanup.add_argument(
+        "--older-than",
+        metavar="DURATION",
+        help=_(
+            "只处理早于该时长的会话（如 7d / 24h / 30m / 0；--delete 默认 7d，--archive 默认不限）"
+        ),
+    )
+    p_cleanup.add_argument(
+        "-n", "--dry-run", action="store_true", help=_("只预览，不移动也不删除任何文件")
+    )
+    p_cleanup.add_argument("-y", "--yes", action="store_true", help=_("跳过交互确认直接执行"))
+    p_cleanup.add_argument("--json", action="store_true", help=_("机器可读输出"))
+    p_cleanup.set_defaults(handler=_cmd_cleanup)
 
     p_health = sub.add_parser(
         "health", help=_("格子健康：哪格正在被拖慢 / 卡住，以及最近卡过几次、多久")
@@ -606,7 +677,13 @@ def _cmd_list(args: argparse.Namespace) -> int:
 
 
 def _cmd_pick(args: argparse.Namespace) -> int:
-    entries = _load_entries(args)
+    # `--no-oneshot` 在 pick 里保留底层候选、只把初始开关置为隐藏，让用户按 ^F 还能随时切回来。
+    load_args = (
+        argparse.Namespace(**{**vars(args), "no_oneshot": False})
+        if getattr(args, "no_oneshot", False)
+        else args
+    )
+    entries = _load_entries(load_args)
     if not entries:
         print(_("没有找到会话。跑 `atm doctor` 看看数据源在不在。"), file=sys.stderr)
         return EXIT_ERROR
@@ -621,6 +698,7 @@ def _cmd_pick(args: argparse.Namespace) -> int:
             initial_query=args.query,
             mode=_tui().GroupMode[args.group.upper()],
             missing_cwds=dispatch_mod.missing_cwds(entries),
+            hide_oneshot=getattr(args, "no_oneshot", False),
         )
 
     entry = _on_tty(choose)
@@ -883,6 +961,8 @@ def _cmd_sidebar(args: argparse.Namespace) -> int:
         try:
             plan = sb.plan_toggle(tmux.list_panes(), current_pane=current)
             command = f"{_install_mod().resolve_atm_command()} sidebar"
+            if getattr(args, "no_oneshot", False):
+                command += " --no-oneshot"
             sb.execute_toggle(plan, command=command, width=args.width)
         except (sb.SidebarError, tmux.TmuxError) as exc:
             print(f"atm: {exc}", file=sys.stderr)
@@ -897,7 +977,9 @@ def _cmd_sidebar(args: argparse.Namespace) -> int:
 
     try:
         return sidebar_tui.run_sidebar(
-            memory=_memory_limit(args), extra_commands=_harness_commands()
+            memory=_memory_limit(args),
+            extra_commands=_harness_commands(),
+            hide_oneshot=getattr(args, "no_oneshot", False),
         )
     except sb.SidebarError as exc:
         print(f"atm: {exc}", file=sys.stderr)
@@ -981,6 +1063,181 @@ def _cmd_prune(args: argparse.Namespace) -> int:
         file=sys.stderr,
     )
     return EXIT_OK
+
+
+def _cmd_cleanup(args: argparse.Namespace) -> int:
+    cleanup = _cleanup_mod()
+    action = (
+        cleanup.CleanupAction.ARCHIVE
+        if args.archive
+        else (cleanup.CleanupAction.DELETE if args.delete else cleanup.CleanupAction.PREVIEW)
+    )
+    if args.older_than is not None:
+        older_than = cleanup.parse_duration(args.older_than)
+    elif action is cleanup.CleanupAction.DELETE:
+        older_than = cleanup.parse_duration(cleanup.DEFAULT_DELETE_OLDER_THAN)
+    else:
+        older_than = None
+
+    source = Source(args.source) if getattr(args, "source", None) else None
+    cwd = getattr(args, "cwd", None)
+    if getattr(args, "here", False):
+        cwd = str(Path.cwd())
+
+    result = index_mod.build(
+        use_cache=not getattr(args, "no_cache", False),
+        sources={source} if source else None,
+    )
+    filtered = index_mod.filter_with_stats(
+        result.entries,
+        source=source,
+        cwd_prefix=cwd,
+        include_noise=getattr(args, "all", False),
+        only_oneshot=True,
+    )
+    plan = cleanup.plan_cleanup(filtered.entries, action=action, older_than=older_than)
+    is_dry_run = bool(args.dry_run or action is cleanup.CleanupAction.PREVIEW)
+
+    if is_dry_run:
+        if args.json:
+            print(
+                json.dumps(cleanup.plan_to_json(plan, dry_run=True), ensure_ascii=False, indent=2)
+            )
+        else:
+            _print_cleanup_plan(plan, dry_run=True)
+        return EXIT_OK
+
+    if not plan.items:
+        if args.json:
+            print(
+                json.dumps(cleanup.plan_to_json(plan, dry_run=False), ensure_ascii=False, indent=2)
+            )
+        else:
+            _print_cleanup_plan(plan, dry_run=False)
+        return EXIT_OK
+
+    if not args.yes:
+        if args.json and not sys.stdin.isatty():
+            print(
+                _("非交互环境使用 --json 执行修改操作需要加 --yes（预览请加 --dry-run）。"),
+                file=sys.stderr,
+            )
+            return EXIT_CANCELLED
+        if not args.json:
+            _print_cleanup_plan(plan, dry_run=False)
+        prompt = (
+            _("确认归档这 {n} 条一次性会话到 archived_sessions/？").format(n=len(plan.items))
+            if action is cleanup.CleanupAction.ARCHIVE
+            else _("确认永久删除这 {n} 条一次性会话（共 {size}）？").format(
+                n=len(plan.items), size=cleanup.format_bytes(plan.total_bytes)
+            )
+        )
+        if not _confirm(prompt):
+            return EXIT_CANCELLED
+
+    outcome = cleanup.execute_cleanup(plan)
+    if args.json:
+        print(json.dumps(cleanup.outcome_to_json(outcome), ensure_ascii=False, indent=2))
+    else:
+        _print_cleanup_outcome(outcome)
+    return EXIT_ERROR if outcome.failed else EXIT_OK
+
+
+def _print_cleanup_plan(plan, *, dry_run: bool) -> None:
+    cleanup = _cleanup_mod()
+    now = datetime.now(tz=UTC)
+    for warn in plan.warnings:
+        print(f"⚠ {warn}", file=sys.stderr)
+
+    if not plan.items and not plan.skipped:
+        print(_("没有符合条件的一次性会话。"), file=sys.stderr)
+        return
+
+    if plan.items:
+        verb = (
+            _("可处理")
+            if plan.action is cleanup.CleanupAction.PREVIEW
+            else (_("将归档") if plan.action is cleanup.CleanupAction.ARCHIVE else _("将删除"))
+        )
+        print(
+            _("{verb} {n} 条一次性会话（共 {size}）：").format(
+                verb=verb, n=len(plan.items), size=cleanup.format_bytes(plan.total_bytes)
+            )
+        )
+        for item in plan.items:
+            entry = item.entry
+            age = humanize_age((now - entry.updated_at).total_seconds())
+            tag = SOURCE_TAG.get(entry.source, "??")
+            size = cleanup.format_bytes(entry.size_bytes)
+            print(
+                f"  {pad_display(age, 4)} {tag} {pad_display(size, 7)} "
+                f"{pad_display(strip_control(entry.project_name), 22)} "
+                f"{truncate_display(strip_control(entry.title), 60)}"
+            )
+    else:
+        print(_("没有可执行的一次性会话。"), file=sys.stderr)
+
+    if plan.skipped:
+        print(_("跳过 {n} 条：").format(n=len(plan.skipped)), file=sys.stderr)
+        for item in plan.skipped:
+            entry = item.entry
+            tag = SOURCE_TAG.get(entry.source, "??")
+            print(
+                f"  {tag} {truncate_display(strip_control(entry.title), 40)} — {item.skip_reason}",
+                file=sys.stderr,
+            )
+
+    if dry_run and plan.items:
+        if plan.action is cleanup.CleanupAction.PREVIEW:
+            if plan.archivable_count:
+                print(
+                    _(
+                        "提示：Codex 推荐 `atm cleanup --archive`"
+                        "（移入 archived_sessions/，CC Switch 不漏统计）；"
+                        "永久删除旧文件用 `atm cleanup --delete --older-than 7d`。"
+                    ),
+                    file=sys.stderr,
+                )
+            else:
+                print(
+                    _(
+                        "提示：永久删除旧文件用 `atm cleanup --delete --older-than 7d`"
+                        "（加 --yes 跳过确认）。"
+                    ),
+                    file=sys.stderr,
+                )
+        else:
+            print(_("（--dry-run 预览模式，未修改任何文件）"), file=sys.stderr)
+
+
+def _print_cleanup_outcome(outcome) -> None:
+    cleanup = _cleanup_mod()
+    for warn in outcome.warnings:
+        print(f"⚠ {warn}", file=sys.stderr)
+
+    if outcome.action is cleanup.CleanupAction.ARCHIVE:
+        print(
+            _(
+                "已归档 {n} 条一次性会话到 archived_sessions/（共 {size}，CC Switch 仍计入用量）"
+            ).format(n=len(outcome.succeeded), size=cleanup.format_bytes(outcome.freed_bytes))
+        )
+    else:
+        print(
+            _("已删除 {n} 条一次性会话（释放 {size}）").format(
+                n=len(outcome.succeeded), size=cleanup.format_bytes(outcome.freed_bytes)
+            )
+        )
+
+    if outcome.skipped:
+        print(
+            _("跳过 {n} 条（加 --dry-run 查看原因）").format(n=len(outcome.skipped)),
+            file=sys.stderr,
+        )
+    for item, err in outcome.failed:
+        print(
+            _("失败：{path}（{err}）").format(path=item.entry.path, err=err),
+            file=sys.stderr,
+        )
 
 
 def _resolve_tune_scope(pane_id: str | None, slice_name: str):
@@ -2512,6 +2769,8 @@ def _load_entries(args: argparse.Namespace) -> tuple[SessionEntry, ...]:
         source=source,
         cwd_prefix=cwd,
         include_noise=getattr(args, "all", False),
+        include_oneshot=not getattr(args, "no_oneshot", False),
+        only_oneshot=getattr(args, "oneshot_only", False),
     )
     if filtered.hidden_noise:
         print(

@@ -62,6 +62,7 @@ _WORKSPACE_RE = re.compile(r"Workspace Directories:\*\*\s*\n\s*-\s*(?P<path>\S+)
 # 旧格式是单个 JSON 对象，必须整读才能解析。超过这个大小就只当它有元数据、不取标题 ——
 # 本机最大的旧会话 1.5MB，8MB 留了五倍余量，同时挡住病态大文件（Claude 那边见过 648MB）。
 _MAX_WHOLE_JSON_BYTES = 8 * 1024 * 1024
+_ONE_SHOT_KINDS = frozenset({"subagent", "headless", "noninteractive", "non-interactive"})
 
 
 def load_registry(root: Path | None = None) -> dict[str, str]:
@@ -134,6 +135,7 @@ def parse(ref: FileRef, registry: dict[str, str] | None = None) -> SessionEntry 
     if not cwd:
         return None  # 见模块文档第 5 条
 
+    kind = _text_of(meta.get("kind")).lower()
     return SessionEntry(
         id=session_id,
         title=title or UNTITLED,
@@ -144,6 +146,7 @@ def parse(ref: FileRef, registry: dict[str, str] | None = None) -> SessionEntry 
         path=ref.path,
         size_bytes=ref.size_bytes,
         name=None,  # gemini 的 /chat save 标签存在别处，不在会话文件里
+        one_shot=kind in _ONE_SHOT_KINDS,
     )
 
 
@@ -224,7 +227,7 @@ def _read_json(path: Path, size_bytes: int) -> tuple[dict | None, list[dict]]:
     head = read_head_bytes(path).decode("utf-8", errors="replace")
     meta = {
         key: match.group(1)
-        for key in ("sessionId", "projectHash")
+        for key in ("sessionId", "projectHash", "kind")
         if (match := re.search(rf'"{key}"\s*:\s*"([^"]+)"', head))
     }
     return (meta or None), []

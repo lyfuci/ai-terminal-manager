@@ -315,6 +315,15 @@ def test_one_shot_entries_are_demoted_not_hidden() -> None:
     limited = index_mod.filter_entries(entries, limit=3)
     assert [e.title for e in limited] == ["较旧常规", "命名过的一次性", "较新常规"]
 
+    # --no-oneshot：隐藏沉底的一次性会话，并记下 hidden_oneshot；命名过的不被隐藏
+    hidden = index_mod.filter_with_stats(entries, include_oneshot=False)
+    assert hidden.hidden_oneshot == 1
+    assert [e.title for e in hidden.entries] == ["较旧常规", "命名过的一次性", "较新常规"]
+
+    # --oneshot-only：只保留沉底的一次性会话
+    only = index_mod.filter_with_stats(entries, only_oneshot=True)
+    assert [e.title for e in only.entries] == ["最新一次性"]
+
 
 def test_build_demotes_codex_exec_and_persists_flag_in_cache(
     claude_root: Path, codex_root: Path, tmp_path: Path

@@ -18,7 +18,8 @@ from pathlib import Path
 
 from .model import SessionEntry
 
-CACHE_VERSION = 5  # v3: 负结果缓存；v4: rawName；v5: oneShot（非交互 / 一次性调用标记）
+# v3: 负结果；v4: rawName；v5: oneShot；v6: Claude/Gemini/Copilot/CodeBuddy oneShot
+CACHE_VERSION = 6
 
 
 def default_cache_path() -> Path:

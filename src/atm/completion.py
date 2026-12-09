@@ -154,7 +154,7 @@ def _fish(top, specs, config_keys, sources) -> str:
     )
     lines.append("complete -c atm -n '__fish_seen_subcommand_from completion' -a 'bash zsh fish'")
     lines.append(
-        "complete -c atm -n '__fish_seen_subcommand_from list pick' -l source -x "
+        "complete -c atm -n '__fish_seen_subcommand_from list pick cleanup' -l source -x "
         f"-a '{' '.join(sources)}'"
     )
     return "\n".join(lines) + "\n"

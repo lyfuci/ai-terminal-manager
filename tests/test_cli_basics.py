@@ -314,6 +314,46 @@ def test_list_marks_one_shot_entries_and_exports_json_flag(monkeypatch, capsys) 
     ]
 
 
+def test_list_no_oneshot_and_oneshot_only_filters(monkeypatch, capsys) -> None:
+    from datetime import UTC, datetime
+
+    from atm import index as index_mod
+    from atm.model import IndexStats, SessionEntry, SessionIndex
+
+    normal = SessionEntry(
+        id="real-id",
+        title="日常对话",
+        source=Source.CLAUDE,
+        cwd="/tmp/proj",
+        git_branch=None,
+        updated_at=datetime.now(tz=UTC),
+        path="/tmp/real.jsonl",
+        size_bytes=10,
+    )
+    one_shot = SessionEntry(
+        id="exec-id",
+        title="审查代码",
+        source=Source.CODEX,
+        cwd="/tmp/proj",
+        git_branch=None,
+        updated_at=datetime.now(tz=UTC),
+        path="/tmp/exec.jsonl",
+        size_bytes=10,
+        one_shot=True,
+    )
+    fake_index = SessionIndex(
+        entries=(normal, one_shot),
+        stats=IndexStats(total=2, from_cache=0, parsed=2, skipped=0, elapsed_ms=1),
+    )
+    monkeypatch.setattr(index_mod, "build", lambda **kw: fake_index)
+
+    assert cli.main(["list", "--no-oneshot", "--json"]) == cli.EXIT_OK
+    assert [i["id"] for i in json.loads(capsys.readouterr().out)] == ["real-id"]
+
+    assert cli.main(["list", "--oneshot-only", "--json"]) == cli.EXIT_OK
+    assert [i["id"] for i in json.loads(capsys.readouterr().out)] == ["exec-id"]
+
+
 def test_no_color_skips_curses_color_setup(monkeypatch) -> None:
     import curses
 
