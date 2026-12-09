@@ -63,6 +63,9 @@ def parse(ref: FileRef) -> SessionEntry | None:
     created_at: datetime | None = None
     last_ts: datetime | None = None
     saw_any = False
+    saw_user_message = False
+    saw_oneshot_ep = False
+    saw_interactive_ep = False
 
     head_covers_all = ref.size_bytes <= DEFAULT_HEAD_BYTES
 
@@ -70,6 +73,12 @@ def parse(ref: FileRef) -> SessionEntry | None:
         if not head_covers_all and index >= _MAX_RECORDS:
             break
         saw_any = True
+
+        ep_kind = _classify_entrypoint(record.get("entrypoint"))
+        if ep_kind == "oneshot":
+            saw_oneshot_ep = True
+        elif ep_kind == "interactive":
+            saw_interactive_ep = True
 
         if not session_id:
             candidate = _as_str(record.get("sessionId"))
@@ -93,10 +102,12 @@ def parse(ref: FileRef) -> SessionEntry | None:
                 ai_title = candidate
         elif kind == "message":
             role = record.get("role")
-            if role == "user" and not user_prompt and not _is_meta(record):
-                text = _content_text(record.get("content"))
-                if text and not is_junk_prompt(text):
-                    user_prompt = text
+            if role == "user" and not _is_meta(record):
+                saw_user_message = True
+                if not user_prompt:
+                    text = _content_text(record.get("content"))
+                    if text and not is_junk_prompt(text):
+                        user_prompt = text
             elif role == "assistant" and not assistant_prompt:
                 text = _content_text(record.get("content"))
                 if text and not is_junk_prompt(text):
@@ -109,11 +120,13 @@ def parse(ref: FileRef) -> SessionEntry | None:
         return None
 
     if not head_covers_all:
-        tail_title, tail_ts = _scan_tail(ref.path)
+        tail_title, tail_ts, tail_interactive = _scan_tail(ref.path)
         if tail_title:
             ai_title = tail_title
         if tail_ts is not None:
             last_ts = tail_ts
+        if tail_interactive:
+            saw_interactive_ep = True
 
     path = Path(ref.path)
     if not session_id:
@@ -129,6 +142,9 @@ def parse(ref: FileRef) -> SessionEntry | None:
 
     title = clean_title(raw_title) or UNTITLED
     updated_at = last_ts or created_at or ref.updated_at
+    one_shot = (saw_oneshot_ep and not saw_interactive_ep) or (
+        not saw_user_message and bool(assistant_prompt)
+    )
 
     return SessionEntry(
         id=session_id,
@@ -140,13 +156,28 @@ def parse(ref: FileRef) -> SessionEntry | None:
         path=ref.path,
         size_bytes=ref.size_bytes,
         name=None,
+        one_shot=one_shot,
     )
 
 
-def _scan_tail(path: str) -> tuple[str, datetime | None]:
+def _classify_entrypoint(value: object) -> str:
+    if not isinstance(value, str):
+        return ""
+    norm = value.strip().lower()
+    if not norm:
+        return ""
+    if norm == "sdk" or norm.startswith("sdk-"):
+        return "oneshot"
+    return "interactive"
+
+
+def _scan_tail(path: str) -> tuple[str, datetime | None, bool]:
     ai_title = ""
     last_ts: datetime | None = None
+    saw_interactive = False
     for record in iter_tail_records(path):
+        if _classify_entrypoint(record.get("entrypoint")) == "interactive":
+            saw_interactive = True
         ts = _parse_timestamp(record.get("timestamp"))
         if ts is not None:
             last_ts = ts
@@ -154,7 +185,7 @@ def _scan_tail(path: str) -> tuple[str, datetime | None]:
             candidate = _as_str(record.get("aiTitle"))
             if candidate:
                 ai_title = candidate
-    return ai_title, last_ts
+    return ai_title, last_ts, saw_interactive
 
 
 def _is_meta(record: dict) -> bool:

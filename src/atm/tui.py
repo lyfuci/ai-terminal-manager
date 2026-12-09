@@ -48,6 +48,7 @@ _KEY_CTRL_P = 16
 _KEY_CTRL_U = 21
 _KEY_CTRL_W = 23
 _KEY_TAB = 9
+_KEY_CTRL_F = 6
 _KEY_CTRL_G = 7
 
 
@@ -112,17 +113,26 @@ def pick_session(
     initial_query: str = "",
     mode: GroupMode = GroupMode.CWD,
     missing_cwds: frozenset[str] = frozenset(),
+    hide_oneshot: bool = False,
 ) -> SessionEntry | None:
     """会话选择器。Esc / Ctrl-C 返回 None。
 
     `mode` 默认按 cwd 聚合 —— 213 条平铺很难扫，按项目分组才看得出「我在哪干过什么」。
-    运行时 Ctrl-G 在 目录 → agent → 平铺 之间循环。
+    运行时 Ctrl-G 在 目录 → agent → 平铺 之间循环，Ctrl-F 切换是否隐藏一次性会话。
     """
     if not entries:
         return None
     locale.setlocale(locale.LC_ALL, "")
     try:
-        return curses.wrapper(_SessionPicker(entries, initial_query, mode, missing_cwds).run)
+        return curses.wrapper(
+            _SessionPicker(
+                entries,
+                initial_query,
+                mode,
+                missing_cwds,
+                hide_oneshot=hide_oneshot,
+            ).run
+        )
     except KeyboardInterrupt:
         return None
 
@@ -306,12 +316,15 @@ class _SessionPicker(_Screen):
         initial_query: str,
         mode: GroupMode,
         missing_cwds: frozenset[str] = frozenset(),
+        *,
+        hide_oneshot: bool = False,
     ) -> None:
         self._all = tuple(entries)
         self._query = initial_query
         self._source_filter: Source | None = None
         self._mode = mode
         self._missing_cwds = missing_cwds
+        self._hide_oneshot = hide_oneshot
         self._cursor = 0
         self._offset = 0
         self._matches = 0
@@ -347,6 +360,7 @@ class _SessionPicker(_Screen):
             ("Home / End", _("到头 / 到尾")),
             ("Tab", _("切来源：全部 → {sources}").format(sources=harnesses.tab_cycle_label())),
             ("^G", _("切聚合：目录 → agent → 平铺")),
+            ("^F", _("隐藏 / 显示一次性会话")),
             ("^U / ^W", _("清空搜索 / 删掉最后一个词")),
             ("Enter", _("选中，进入下一步：投到哪个 pane")),
             ("Esc", _("取消")),
@@ -396,6 +410,9 @@ class _SessionPicker(_Screen):
             if code == _KEY_CTRL_G:
                 self._cycle_grouping()
                 return None
+            if code == _KEY_CTRL_F:
+                self._toggle_oneshot()
+                return None
             if code >= 32 or code == -1:
                 self._query += key
                 self._recompute()
@@ -431,10 +448,16 @@ class _SessionPicker(_Screen):
         self._mode = self._mode.next()
         self._recompute()
 
+    def _toggle_oneshot(self) -> None:
+        self._hide_oneshot = not self._hide_oneshot
+        self._recompute()
+
     def _recompute(self) -> None:
         pool = self._all
         if self._source_filter is not None:
             pool = tuple(e for e in pool if e.source is self._source_filter)
+        if self._hide_oneshot:
+            pool = tuple(e for e in pool if not index_mod.is_demoted(e))
 
         scored = rank(pool, self._query)
         self._matches = len(scored)
@@ -555,7 +578,8 @@ class _SessionPicker(_Screen):
         self._sync_offset(rows)
 
         scope = self._source_filter.value if self._source_filter else "all"
-        counter = f"[{scope}·{self._mode.value}] {self._matches}/{len(self._all)}"
+        no_oneshot = _("·隐一次性") if self._hide_oneshot else ""
+        counter = f"[{scope}·{self._mode.value}{no_oneshot}] {self._matches}/{len(self._all)}"
         # 查询行要给右边的计数器让位，并且**跟着光标横向滚** ——
         # 之前是整串原样画出去，字数一过窗口宽度就被右边截掉，
         # 用户继续打字看不到自己在打什么（列表还在实时过滤，所以他甚至不知道打错了）。
@@ -596,7 +620,7 @@ class _SessionPicker(_Screen):
             attr = _color(6) if risk is dispatch.SizeRisk.BLOCK else _color(5)
             self._put(stdscr, height - 2, 0, truncate_display(detail, width - 1), attr)
 
-        hint = _("↑↓ 移动  Tab 切来源  ^G 切聚合  Enter 选中  Esc 取消  F1/? 帮助")
+        hint = _("↑↓ 移动  Tab 切来源  ^G 切聚合  ^F 隐一次性  Enter 选中  Esc 取消  F1/? 帮助")
         self._put(stdscr, height - 1, 0, truncate_display(hint, width - 1), _color(5))
 
     def _sync_offset(self, rows: int) -> None:

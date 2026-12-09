@@ -154,7 +154,9 @@ def doctor_extra(root: Path | None = None) -> dict[str, Any]:
 
 
 _ONE_SHOT_SOURCES = frozenset({"exec", "mcp"})
-_ONE_SHOT_ORIGINATORS = frozenset({"codex_exec", "codex-exec"})
+_ONE_SHOT_ORIGINATORS = frozenset(
+    {"codex_exec", "codex-exec", "codex_mcp_server", "codex-mcp-server"}
+)
 
 
 def _is_subagent(payload: dict) -> bool:

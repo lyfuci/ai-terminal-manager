@@ -287,3 +287,30 @@ def test_picker_search_keeps_normal_before_one_shot_and_still_finds_unique_one_s
     p_only = picker(entries, query="review-diff", mode=GroupMode.CWD)
     assert p_only._selected() is not None
     assert p_only._selected().title == "review-diff"
+
+
+def test_picker_ctrl_f_toggles_one_shot_visibility() -> None:
+    from atm.tui import _SessionPicker
+
+    class DummyWin:
+        def getmaxyx(self) -> tuple[int, int]:
+            return (24, 80)
+
+    entries = [
+        entry("codex-review", "/p/one", days_ago=0, source=Source.CODEX, one_shot=True),
+        entry("real-one", "/p/one", days_ago=1),
+    ]
+    p = _SessionPicker(entries, "", GroupMode.CWD, hide_oneshot=True)
+    p._recompute()
+    assert [r.entry.title for r in p._rows if not isinstance(r, GroupHeader)] == ["real-one"]
+
+    # 按 ^F（\x06）切回显示一次性会话
+    assert p._handle_key("\x06", DummyWin()) is None
+    assert [r.entry.title for r in p._rows if not isinstance(r, GroupHeader)] == [
+        "real-one",
+        "codex-review",
+    ]
+
+    # 再按 ^F 重新隐藏
+    assert p._handle_key("\x06", DummyWin()) is None
+    assert [r.entry.title for r in p._rows if not isinstance(r, GroupHeader)] == ["real-one"]

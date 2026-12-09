@@ -12,6 +12,7 @@ src/atm/            product code (src layout, zero runtime deps, Python >= 3.11)
   sources/          one adapter per CLI: discover() -> Iterator[FileRef], parse(ref) -> SessionEntry | None
                     opencode, agy, and mcode use SQLite: they synthesise `<db>#<session_id>` FileRefs, connections are mode=ro
   index.py          aggregation + cache; MUST NOT import tmux.py (keeps the door open for other backends)
+  cleanup.py        explicit opt-in archiving / deletion of file-backed one-shot sessions (`atm cleanup`); MUST NOT import tmux.py
   titles.py         live AI pane title resolver (/proc + session metadata); MUST NOT import tmux.py
   dispatch.py       resume command construction + cgroup memory gate (auto-sized) + dispatch into a pane;
                     also reads back cgroup pressure so `atm doctor` can say a session is being throttled
@@ -44,10 +45,11 @@ uv build                               # wheel + sdist; sdist excludes research/
 
 ## Hard rules (violations get sent back)
 
-1. **Session data is read-only.** `~/.claude/projects/`, `~/.codex/`, `~/.pi/agent/sessions/`, `~/.gemini/tmp/`,
+1. **Session data is read-only during indexing and browsing.** `~/.claude/projects/`, `~/.codex/`, `~/.pi/agent/sessions/`, `~/.gemini/tmp/`,
    `~/.gemini/antigravity-cli/`, `~/.local/share/opencode/opencode.db`, `~/.grok/`, `~/.minimax/`, `~/.kimi-code/`,
    `~/.omp/`, `~/.copilot/session-state/`, `~/.codebuddy/projects/` belong to the CLIs.
-   No code path may write, move, delete or "tidy" them. Tests use their own fixtures.
+   `index`, `list`, `pick`, `sidebar`, `doctor`, and `restore` are strictly read-only.
+   The sole opt-in exception is the explicit `atm cleanup` subcommand (preview/dry-run by default; requires `--archive` or `--delete` + confirmation/`--yes`), which may only archive or delete **file-backed one-shot/demoted** sessions — never regular interactive sessions, never manually named sessions, and never shared SQLite databases (`opencode`, `agy`, `mcode`). Tests use `tmp_path` fixtures only.
 2. **tmux through the public CLI only.** Never read or write `/tmp/tmux-<uid>/*` sockets; never parse anything but
    the documented control-mode (`-CC`) text protocol.
 3. **tmux experiments on a real machine use `tmux -L <name> -f /dev/null` — both flags — and `kill-server` when done.**

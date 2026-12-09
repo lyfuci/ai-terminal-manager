@@ -29,6 +29,7 @@ from .text import display_width, humanize_age, pad_display, tail_display, trunca
 from .tmux import Pane
 from .tui import (
     _KEY_BACKSPACE,
+    _KEY_CTRL_F,
     _KEY_CTRL_N,
     _KEY_CTRL_P,
     _KEY_CTRL_U,
@@ -81,7 +82,12 @@ Row = SectionHeader | RunningRow | ScoredEntry | SlotRow
 Placeable = RunningRow | ScoredEntry
 
 
-def run_sidebar(*, memory: MemoryLimit | None = None, extra_commands: Collection[str] = ()) -> int:
+def run_sidebar(
+    *,
+    memory: MemoryLimit | None = None,
+    extra_commands: Collection[str] = (),
+    hide_oneshot: bool = False,
+) -> int:
     """入口。必须在 tmux 的某个 pane 里跑（靠 $TMUX_PANE 认自己）。"""
     self_id = tmux.current_pane_id()
     if self_id is None:
@@ -89,7 +95,14 @@ def run_sidebar(*, memory: MemoryLimit | None = None, extra_commands: Collection
     sidebar.mark_sidebar(self_id)
     locale.setlocale(locale.LC_ALL, "")
     with contextlib.suppress(KeyboardInterrupt):
-        curses.wrapper(_Sidebar(self_id, memory, extra_commands=extra_commands).run)
+        curses.wrapper(
+            _Sidebar(
+                self_id,
+                memory,
+                extra_commands=extra_commands,
+                hide_oneshot=hide_oneshot,
+            ).run
+        )
     return 0
 
 
@@ -100,10 +113,12 @@ class _Sidebar(_Screen):
         memory: MemoryLimit | None,
         *,
         extra_commands: Collection[str] = (),
+        hide_oneshot: bool = False,
     ) -> None:
         self._self_id = self_id
         self._memory = memory
         self._extra_commands: frozenset[str] = frozenset(extra_commands)
+        self._hide_oneshot = hide_oneshot
         self._window_id = ""
         self._panes: tuple[Pane, ...] = ()
         self._entries: tuple[SessionEntry, ...] = ()
@@ -216,6 +231,7 @@ class _Sidebar(_Screen):
             ("^T", _("先挑换进哪格（数字 = prefix+q 显示的编号）")),
             ("^X", _("把选中的格子收进后台窗口 bg，进程继续跑")),
             ("Tab", _("切来源：全部 → {sources}").format(sources=harnesses.tab_cycle_label())),
+            ("^F", _("隐藏 / 显示一次性会话")),
             ("^R", _("重建索引并刷新格子")),
             ("^U / Esc", _("清空搜索；选格中的 Esc = 取消选格")),
             ("^C", _("退出侧栏（prefix+b 再开）")),
@@ -264,6 +280,8 @@ class _Sidebar(_Screen):
                 self._recompute()
             elif code == _KEY_TAB:
                 self._cycle_source()
+            elif code == _KEY_CTRL_F:
+                self._toggle_oneshot()
             elif code == _KEY_CTRL_R:
                 self._refresh_index(force=True, rebuild=True)
                 self._refresh_panes(force=True)
@@ -296,6 +314,11 @@ class _Sidebar(_Screen):
         order: list[Source | None] = [None, *Source]
         self._source_filter = order[(order.index(self._source_filter) + 1) % len(order)]
         self._recompute()
+
+    def _toggle_oneshot(self) -> None:
+        self._hide_oneshot = not self._hide_oneshot
+        self._recompute(keep_cursor=True)
+        self._say(_("已隐藏一次性会话") if self._hide_oneshot else _("已显示一次性会话"))
 
     # ------------------------------------------------------------ 动作
 
@@ -435,7 +458,7 @@ class _Sidebar(_Screen):
         scope = self._source_filter.value if self._source_filter else _("历史")
         rows.append(SectionHeader(f"{scope} {len(normal)}"))
         rows.extend(normal)
-        if demoted:
+        if demoted and not self._hide_oneshot:
             rows.append(SectionHeader(_("一次性 {n}").format(n=len(demoted))))
             rows.extend(demoted)
 

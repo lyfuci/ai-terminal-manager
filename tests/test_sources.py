@@ -331,6 +331,8 @@ def test_codex_parent_thread_uses_its_own_id(codex_root: Path) -> None:
         ({"source": "exec"}, True),
         ({"source": "mcp"}, True),
         ({"originator": "codex_exec"}, True),
+        ({"originator": "codex_mcp_server"}, True),
+        ({"originator": "codex-mcp-server"}, True),
         ({"source": "cli", "originator": "codex_cli_rs"}, False),
         ({"source": "vscode"}, False),
     ],
@@ -1861,4 +1863,173 @@ def test_codebuddy_discovers_one_level_and_parses_ai_title_and_teammate(
     assert entries["0f3c-41aa"].source is Source.CODEBUDDY
     assert entries["0f3c-41aa"].title == "List text files"
     assert entries["0f3c-41aa"].cwd == "/work/proj"
+    assert entries["0f3c-41aa"].one_shot is False
     assert entries["teammate-2"].title == "Reporting in."
+    assert entries["teammate-2"].one_shot is True
+
+
+# ---------------------------------------------------------------- 多客户端一次性调用识别
+
+
+@pytest.mark.parametrize(
+    ("entrypoints", "expected_one_shot"),
+    [
+        (["sdk-cli"], True),
+        (["sdk-ts"], True),
+        (["sdk-py"], True),
+        (["sdk"], True),
+        (["cli"], False),
+        (["claude-desktop"], False),
+        (["sdk-cli", "cli"], False),  # 后续被交互式 --resume 接手，不再是一次性
+        ([], False),  # 旧版无 entrypoint 字段，不误判
+    ],
+)
+def test_claude_marks_sdk_entrypoint_sessions_as_one_shot(
+    claude_root: Path, entrypoints: list[str], expected_one_shot: bool
+) -> None:
+    sid = "claude-ep-1111"
+    records: list[dict] = []
+    if not entrypoints:
+        records.append(
+            {
+                "type": "user",
+                "sessionId": sid,
+                "cwd": "/work/demo",
+                "message": {"role": "user", "content": "普通旧版对话"},
+            }
+        )
+    else:
+        for idx, ep in enumerate(entrypoints):
+            records.append(
+                {
+                    "type": "user",
+                    "sessionId": sid,
+                    "cwd": "/work/demo",
+                    "entrypoint": ep,
+                    "message": {"role": "user", "content": f"消息 {idx}"},
+                }
+            )
+    path = write_jsonl(claude_root / "-work-demo" / f"{sid}.jsonl", records)
+    entry = claude.parse(FileRef.from_path(path))
+    assert entry is not None
+    assert entry.one_shot is expected_one_shot
+
+
+def test_claude_large_file_resumed_interactively_in_tail_clears_one_shot(
+    claude_root: Path,
+) -> None:
+    sid = "claude-resumed-tail"
+    pad = "x" * (300 * 1024)
+    path = write_jsonl(
+        claude_root / "-work-demo" / f"{sid}.jsonl",
+        [
+            {
+                "type": "user",
+                "sessionId": sid,
+                "cwd": "/work/demo",
+                "entrypoint": "sdk-cli",
+                "message": {"role": "user", "content": "claude -p 发起"},
+            },
+            {"type": "assistant", "message": {"role": "assistant", "content": pad}},
+            {
+                "type": "user",
+                "sessionId": sid,
+                "cwd": "/work/demo",
+                "entrypoint": "cli",
+                "message": {"role": "user", "content": "后来交互式 resume 接着聊"},
+            },
+        ],
+    )
+    entry = claude.parse(FileRef.from_path(path))
+    assert entry is not None
+    assert entry.one_shot is False
+
+
+@pytest.mark.parametrize(
+    ("kind", "expected_one_shot"),
+    [
+        ("subagent", True),
+        ("headless", True),
+        ("non-interactive", True),
+        ("main", False),
+        (None, False),
+    ],
+)
+def test_gemini_marks_non_interactive_kind_as_one_shot(
+    gemini_root: Path, kind: str | None, expected_one_shot: bool
+) -> None:
+    import hashlib
+
+    cwd = "/work/demo"
+    sid = "11111111-2222-3333-4444-555555555555"
+    reg = gemini_root.parent / "projects.json"
+    reg.parent.mkdir(parents=True, exist_ok=True)
+    reg.write_text(json.dumps({"projects": {cwd: "demo"}}), encoding="utf-8")
+
+    meta: dict[str, object] = {
+        "sessionId": sid,
+        "projectHash": hashlib.sha256(cwd.encode()).hexdigest(),
+    }
+    if kind is not None:
+        meta["kind"] = kind
+    path = write_jsonl(
+        gemini_root / "demo/chats" / f"session-2026-12-09-{sid[:8]}.jsonl",
+        [meta, {"type": "user", "content": "检查构建"}],
+    )
+    entry = gemini.parse(FileRef.from_path(path), gemini.load_registry(gemini_root))
+    assert entry is not None
+    assert entry.one_shot is expected_one_shot
+
+
+@pytest.mark.parametrize(
+    ("start_extra", "expected_one_shot"),
+    [
+        ({"interactive": False}, True),
+        ({"mode": "noninteractive"}, True),
+        ({"mode": "headless"}, True),
+        ({"mode": "interactive"}, False),
+        ({}, False),
+    ],
+)
+def test_copilot_marks_non_interactive_session_start_as_one_shot(
+    copilot_root: Path, start_extra: dict[str, object], expected_one_shot: bool
+) -> None:
+    cid = "0cb916db-0000-4000-8000-000000000099"
+    events = write_jsonl(
+        copilot_root / cid / "events.jsonl",
+        [
+            {
+                "type": "session.start",
+                "timestamp": "2026-12-09T01:00:00Z",
+                "data": {"sessionId": cid, "context": {"cwd": "/work/demo"}, **start_extra},
+            },
+            {
+                "type": "user.message",
+                "timestamp": "2026-12-09T01:00:05Z",
+                "data": {"content": "run check"},
+            },
+        ],
+    )
+    entry = copilot.parse(FileRef.from_path(events))
+    assert entry is not None
+    assert entry.one_shot is expected_one_shot
+
+
+def test_codebuddy_sdk_entrypoint_marked_one_shot(codebuddy_root: Path) -> None:
+    path = write_jsonl(
+        codebuddy_root / "proj" / "cb-sdk-1.jsonl",
+        [
+            {
+                "type": "message",
+                "role": "user",
+                "sessionId": "cb-sdk-1",
+                "cwd": "/work/proj",
+                "entrypoint": "sdk-cli",
+                "timestamp": 1791900000100,
+                "content": "headless check",
+            }
+        ],
+    )
+    entry = codebuddy.parse(FileRef.from_path(path))
+    assert entry is not None
+    assert entry.one_shot is True

@@ -276,6 +276,7 @@ class FilterResult:
 
     entries: tuple[SessionEntry, ...]
     hidden_noise: int
+    hidden_oneshot: int = 0
 
 
 def filter_entries(
@@ -285,14 +286,18 @@ def filter_entries(
     cwd_prefix: str | None = None,
     limit: int | None = None,
     include_noise: bool = False,
+    include_oneshot: bool = True,
+    only_oneshot: bool = False,
 ) -> tuple[SessionEntry, ...]:
-    """按来源 / 工作目录前缀过滤，默认剔除噪音会话。返回新元组，不改入参。"""
+    """按来源 / 工作目录前缀 / 一次性标记过滤，默认剔除噪音会话。返回新元组，不改入参。"""
     return filter_with_stats(
         entries,
         source=source,
         cwd_prefix=cwd_prefix,
         limit=limit,
         include_noise=include_noise,
+        include_oneshot=include_oneshot,
+        only_oneshot=only_oneshot,
     ).entries
 
 
@@ -303,8 +308,10 @@ def filter_with_stats(
     cwd_prefix: str | None = None,
     limit: int | None = None,
     include_noise: bool = False,
+    include_oneshot: bool = True,
+    only_oneshot: bool = False,
 ) -> FilterResult:
-    """同 `filter_entries`，但把「隐藏了多少条噪音」也返回出来。"""
+    """同 `filter_entries`，但把「隐藏了多少条噪音 / 一次性会话」也返回出来。"""
     result = list(entries)
     # ⚠️ 先做 source / cwd 过滤，最后才统计噪音 ——
     # 否则 `atm list --here` 会报「已隐藏 92 条」，而当前作用域内一条噪音都没有。
@@ -318,8 +325,19 @@ def filter_with_stats(
         before = len(result)
         result = [e for e in result if not is_noise(e)]
         hidden = before - len(result)
+    hidden_oneshot = 0
+    if only_oneshot:
+        result = [e for e in result if is_demoted(e)]
+    elif not include_oneshot:
+        before = len(result)
+        result = [e for e in result if not is_demoted(e)]
+        hidden_oneshot = before - len(result)
     # 稳定分区：常规交互会话在前，一次性调用沉底，组内保持既有顺序。
     result.sort(key=lambda e: 1 if is_demoted(e) else 0)
     if limit is not None and limit >= 0:
         result = result[:limit]
-    return FilterResult(entries=tuple(result), hidden_noise=hidden)
+    return FilterResult(
+        entries=tuple(result),
+        hidden_noise=hidden,
+        hidden_oneshot=hidden_oneshot,
+    )

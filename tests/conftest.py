@@ -137,6 +137,8 @@ def _isolate_source_roots(tmp_path: Path, monkeypatch):
             monkeypatch.delenv(env_var, raising=False)
         monkeypatch.setattr(spec.adapter(), "DEFAULT_ROOT", isolated / spec.source.value)
     monkeypatch.setattr(codex, "LEGACY_INDEX", isolated / "no-legacy.jsonl")
+    monkeypatch.delenv("CODEX_HOME", raising=False)
+    monkeypatch.delenv("CODEX_SQLITE_HOME", raising=False)
     return isolated
 
 
