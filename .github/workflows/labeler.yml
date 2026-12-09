@@ -1,9 +1,9 @@
 name: labeler
 
-# pull_request_target 而不是 pull_request：来自 fork 的 PR 用后者拿不到写权限，
-# 标签就打不上。这个 job **不检出代码**、只调官方 action，所以没有跑到 fork 代码的风险。
+# GitHub Actions 自 2026-12-02 起在公开仓库默认禁用 pull_request_target（会直接 startup_failure）。
+# 改用 pull_request，并限制只对同仓库分支的 PR 运行（外部 fork PR 的 GITHUB_TOKEN 无写权限，直接跳过不报 403）。
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened, synchronize]
 
 permissions:
@@ -12,6 +12,7 @@ permissions:
 
 jobs:
   label:
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
       - uses: actions/labeler@v5
