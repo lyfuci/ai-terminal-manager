@@ -46,6 +46,7 @@
       - any-glob-to-any-file:
           - "src/atm/index.py"
           - "src/atm/cache.py"
+          - "src/atm/cleanup.py"
 
 "area: packaging":
   - changed-files:
