@@ -18,8 +18,9 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
 
-from . import dispatch, harnesses
+from . import cleanup, dispatch, harnesses
 from . import index as index_mod
+from .cleanup import CleanupAction
 from .fuzzy import ScoredEntry, rank
 from .i18n import _
 from .model import SOURCE_TAG, SessionEntry, Source
@@ -43,6 +44,7 @@ _GUTTER = 1
 _KEY_ESC = 27
 _KEY_ENTER = (curses.KEY_ENTER, 10, 13)
 _KEY_BACKSPACE = (curses.KEY_BACKSPACE, 127, 8)
+_KEY_CTRL_D = 4
 _KEY_CTRL_N = 14
 _KEY_CTRL_P = 16
 _KEY_CTRL_U = 21
@@ -309,6 +311,66 @@ class _Screen:
         return x + display_width(clipped)
 
 
+@dataclass(frozen=True, slots=True)
+class _PendingDelete:
+    """TUI 二次确认中的待删除/归档会话。"""
+
+    entry: SessionEntry
+    can_archive: bool
+
+
+_KEEP_CONFIRM = object()
+
+
+def _prepare_pending_delete(entry: SessionEntry) -> tuple[_PendingDelete | None, str | None]:
+    """检查单条会话能否手动删除，并标注是否支持 Codex 原生归档。"""
+    item = cleanup.classify_manual(entry, action=CleanupAction.DELETE)
+    if not item.actionable:
+        return None, item.skip_reason or _("暂不支持删除该会话")
+    return _PendingDelete(entry=entry, can_archive=cleanup.can_archive(entry)), None
+
+
+def _confirm_delete_decision(
+    pending: _PendingDelete, key: object, stdscr: curses.window | None
+) -> CleanupAction | object | None:
+    """把确认态下的按键映射成动作：返回 CleanupAction / None（取消）/ _KEEP_CONFIRM（忽略）。"""
+    if key == curses.KEY_RESIZE:
+        return _KEEP_CONFIRM
+    if isinstance(key, str):
+        code = ord(key) if len(key) == 1 else -1
+        if code == _KEY_ESC:
+            if stdscr is not None and _has_pending_input(stdscr):
+                _drain_input(stdscr)
+            return None
+        if pending.can_archive:
+            if key in ("a", "A"):
+                return CleanupAction.ARCHIVE
+            if key in ("d", "D"):
+                return CleanupAction.DELETE
+            return None
+        if key in ("y", "Y"):
+            return CleanupAction.DELETE
+    return None
+
+
+def _execute_pending_delete(pending: _PendingDelete, action: CleanupAction) -> tuple[bool, str]:
+    """执行已确认的手动删除或归档，返回 `(是否成功, 短状态文案)`。"""
+    plan = cleanup.plan_manual_delete((pending.entry,), action=action)
+    if not plan.items:
+        reason = plan.skipped[0].skip_reason if plan.skipped else _("无法执行该操作")
+        return False, reason or _("无法执行该操作")
+    outcome = cleanup.execute_cleanup(plan)
+    title = truncate_display(strip_control(pending.entry.title), 24)
+    if outcome.succeeded:
+        if action is CleanupAction.ARCHIVE:
+            return True, _("已归档：{title}").format(title=title)
+        return True, _("已删除：{title}").format(title=title)
+    if outcome.failed:
+        _item, err = outcome.failed[0]
+        return False, _("失败：{err}").format(err=err)
+    return False, _("未执行任何操作")
+
+
 class _SessionPicker(_Screen):
     def __init__(
         self,
@@ -329,6 +391,8 @@ class _SessionPicker(_Screen):
         self._offset = 0
         self._matches = 0
         self._rows: tuple[Row, ...] = ()
+        self._confirm_delete: _PendingDelete | None = None
+        self._status = ""
 
     def run(self, stdscr: curses.window) -> SessionEntry | None:
         self._setup(stdscr)
@@ -361,6 +425,7 @@ class _SessionPicker(_Screen):
             ("Tab", _("切来源：全部 → {sources}").format(sources=harnesses.tab_cycle_label())),
             ("^G", _("切聚合：目录 → agent → 平铺")),
             ("^F", _("隐藏 / 显示一次性会话")),
+            ("^D", _("删除或归档当前选中的历史会话（需确认）")),
             ("^U / ^W", _("清空搜索 / 删掉最后一个词")),
             ("Enter", _("选中，进入下一步：投到哪个 pane")),
             ("Esc", _("取消")),
@@ -368,8 +433,25 @@ class _SessionPicker(_Screen):
         )
 
     def _handle_key(self, key: object, stdscr: curses.window) -> SessionEntry | object | None:
+        if self._confirm_delete is not None:
+            decision = _confirm_delete_decision(self._confirm_delete, key, stdscr)
+            if decision is _KEEP_CONFIRM:
+                return None
+            pending = self._confirm_delete
+            self._confirm_delete = None
+            if isinstance(decision, CleanupAction):
+                ok, msg = _execute_pending_delete(pending, decision)
+                self._status = msg
+                if ok:
+                    self._remove_entry(pending.entry)
+            else:
+                self._status = _("已取消")
+            return None
+
         if self._help_key(key, typing=bool(self._query)):
             return None
+        if key != curses.KEY_RESIZE:
+            self._status = ""
         height = stdscr.getmaxyx()[0]
         page = max(1, height - 3)
 
@@ -413,6 +495,9 @@ class _SessionPicker(_Screen):
             if code == _KEY_CTRL_F:
                 self._toggle_oneshot()
                 return None
+            if code == _KEY_CTRL_D:
+                self._begin_delete()
+                return None
             if code >= 32 or code == -1:
                 self._query += key
                 self._recompute()
@@ -451,6 +536,35 @@ class _SessionPicker(_Screen):
     def _toggle_oneshot(self) -> None:
         self._hide_oneshot = not self._hide_oneshot
         self._recompute()
+
+    def _begin_delete(self) -> None:
+        selected = self._selected()
+        if selected is None:
+            return
+        pending, err = _prepare_pending_delete(selected)
+        if pending is None:
+            self._status = err or ""
+            return
+        self._confirm_delete = pending
+
+    def _remove_entry(self, entry: SessionEntry) -> None:
+        old_cursor = self._cursor
+        target_key = (entry.source, entry.id, entry.path)
+        self._all = tuple(e for e in self._all if (e.source, e.id, e.path) != target_key)
+        self._recompute()
+        if not self._rows:
+            return
+        clamped = max(0, min(old_cursor, len(self._rows) - 1))
+        if self._is_selectable(clamped):
+            self._cursor = clamped
+            return
+        for direction in (1, -1):
+            probe = clamped
+            while 0 <= probe < len(self._rows):
+                if self._is_selectable(probe):
+                    self._cursor = probe
+                    return
+                probe += direction
 
     def _recompute(self) -> None:
         pool = self._all
@@ -603,13 +717,43 @@ class _SessionPicker(_Screen):
         stdscr.refresh()
 
     def _draw_footer(self, stdscr: curses.window, height: int, width: int) -> None:
-        """底部两行：选中项的绝对时间/体积/cwd + 键位提示。
+        """底部两行：选中项的绝对时间/体积/cwd（或删除确认/状态）+ 键位提示。
 
         2026-08-12 的事故里，用户完全看不出自己选的是一条 649MB 的会话 ——
         列表一行放不下这些，所以给选中项单独一行。
         """
+        if self._confirm_delete is not None:
+            if height < 3:
+                return
+            entry = self._confirm_delete.entry
+            tag = SOURCE_TAG.get(entry.source, "??")
+            named = f"⟨{entry.name}⟩ " if entry.name else ""
+            title = truncate_display(strip_control(named + entry.title), 36)
+            size = cleanup.format_bytes(entry.size_bytes)
+            if self._confirm_delete.can_archive:
+                prompt = _("⚠ 归档或永久删除 [{tag}]「{title}」（{size}）？").format(
+                    tag=tag, title=title, size=size
+                )
+                hint = _("[a] 归档（保留 CC Switch 统计）  [d] 永久删除  [Esc/其他键] 取消")
+            else:
+                prompt = _("⚠ 确认永久删除 [{tag}]「{title}」（{size}）？").format(
+                    tag=tag, title=title, size=size
+                )
+                hint = _("[y] 确认永久删除  [Esc/其他键] 取消")
+            self._put(
+                stdscr,
+                height - 2,
+                0,
+                truncate_display(prompt, width - 1),
+                _color(6) | curses.A_BOLD,
+            )
+            self._put(stdscr, height - 1, 0, truncate_display(hint, width - 1), _color(2))
+            return
+
         selected = self._selected()
-        if selected is not None and height >= 3:
+        if self._status and height >= 3:
+            self._put(stdscr, height - 2, 0, truncate_display(self._status, width - 1), _color(2))
+        elif selected is not None and height >= 3:
             stamp = selected.updated_at.astimezone().strftime("%Y-%m-%d %H:%M")
             size_mb = selected.size_bytes / 1048576
             risk = dispatch.size_risk(selected)
@@ -620,7 +764,9 @@ class _SessionPicker(_Screen):
             attr = _color(6) if risk is dispatch.SizeRisk.BLOCK else _color(5)
             self._put(stdscr, height - 2, 0, truncate_display(detail, width - 1), attr)
 
-        hint = _("↑↓ 移动  Tab 切来源  ^G 切聚合  ^F 隐一次性  Enter 选中  Esc 取消  F1/? 帮助")
+        hint = _(
+            "↑↓ 移动  Tab 切来源  ^G 切聚合  ^F 隐一次性  ^D 删除  Enter 选中  Esc 取消  F1/? 帮助"
+        )
         self._put(stdscr, height - 1, 0, truncate_display(hint, width - 1), _color(5))
 
     def _sync_offset(self, rows: int) -> None:

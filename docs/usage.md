@@ -18,7 +18,7 @@ Once installed it's four keys (`prefix` is `Ctrl-b` by default):
 | `prefix + B` | Park the current pane in the background window `bg` — the process keeps running and can be picked back from the sidebar |
 | `prefix + m` | **Pane status bar**: each pane's top border shows, on the right, whether it is stalled (`✓` / `⚠RECL high 464/s` …); press again to hide. Replaces tmux's own `m` (mark pane); `M` is left alone. Key: `atm config keys.health` |
 
-**In the popup**: type to fuzzy-search, `↑↓` / `^N` `^P` to move, `Tab` cycles All / Claude / Codex / Pi / Gemini / opencode / agy / Grok / MCode / Kimi / OMP / Copilot / CodeBuddy, `^G` cycles grouping, `^F` hides/shows one-shot sessions, `⏎`
+**In the popup**: type to fuzzy-search, `↑↓` / `^N` `^P` to move, `Tab` cycles All / Claude / Codex / Pi / Gemini / opencode / agy / Grok / MCode / Kimi / OMP / Copilot / CodeBuddy, `^G` cycles grouping, `^F` hides/shows one-shot sessions, `^D` deletes or archives the selected file-backed history session (always asks to confirm; Codex offers archive to keep CC Switch usage, shared SQLite sources are refused), `⏎`
 selects, `Esc` cancels, `F1` / `?` (with an empty search box) opens the full key list. After picking a session comes a second step: every pane (with busy/idle state) + "split a new
 pane" + "new window" + "just print".
 
@@ -26,7 +26,7 @@ pane" + "new window" + "just print".
 the lower half is **history** (select → resumed in a background window, then swapped in). One-shot / non-interactive
 calls spawned by scripts or other AIs (such as `codex exec` / MCP, `claude -p` / SDK, untitled one-shot `agy` runs, `gemini` subagent/headless, `copilot` non-interactive mode, or `codebuddy` SDK/teammate runs) are kept searchable
 but demoted to the bottom across the sidebar, popup picker, and `atm list`; press `^F` (or start with `--no-oneshot`) to hide them. `⏎` swaps into the main
-pane, `^T` picks exactly which pane, `^X` parks the selected pane in `bg`, `Tab` switches source, `^F` toggles one-shot visibility, `^R` rebuilds the
+pane, `^T` picks exactly which pane, `^X` parks the selected pane in `bg`, `^D` deletes or archives the selected history session (two-step confirmation; never kills running panes), `Tab` switches source, `^F` toggles one-shot visibility, `^R` rebuilds the
 index, `^C` quits, `F1` / `?` shows every key.
 
 **From the command line** it works too (outside tmux, `pick` degrades to printing the command:
@@ -41,6 +41,7 @@ atm swap %7 --into %3     # swap %7 into %3
 atm park                  # park the current pane in bg
 atm prune -n              # show idle shells in bg that could be closed (drop -n to actually close them)
 atm cleanup               # preview one-shot sessions (no disk changes); --archive moves Codex rollouts to archived_sessions/ (CC Switch keeps counting usage); --delete --older-than 7d removes old file-backed one-shot sessions
+atm delete <id...>        # manually delete file-backed sessions by id (alias: atm rm; supports prefixes, multiple ids, --source, --archive, -n, -y, --json; never touches shared SQLite DBs)
 atm index --rebuild       # clear the cache and rebuild from scratch
 atm restore               # after a reboot: put last time's sessions back into the empty panes
 atm update                # upgrade atm itself (detects uv tool / pipx / pip); --check only looks. If your index mirror lags PyPI it retries straight from PyPI

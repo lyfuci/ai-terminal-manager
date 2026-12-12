@@ -18,12 +18,12 @@
 | `prefix + B` | 把当前格子收进后台窗口 `bg` —— 进程继续跑，之后从侧栏里还能选回来 |
 | `prefix + m` | **格子状态栏**：每格顶边右侧显示它卡没卡（`✓` / `⚠回收 high 464/s` …），再按一次收起。顶掉的是 tmux 自带的 `m`（标记格子），`M` 不动。换键：`atm config keys.health` |
 
-**浮层里**：打字模糊搜索，`↑↓` / `^N` `^P` 移动，`Tab` 在 全部 / Claude / Codex / Pi / Gemini / opencode / agy / Grok / MCode / Kimi / OMP / Copilot / CodeBuddy 之间循环，`^G` 切聚合维度，`^F` 隐藏 / 显示一次性会话，`⏎` 选中，`Esc` 取消，`F1` / `?`（搜索框为空时）弹出完整键位表。
+**浮层里**：打字模糊搜索，`↑↓` / `^N` `^P` 移动，`Tab` 在 全部 / Claude / Codex / Pi / Gemini / opencode / agy / Grok / MCode / Kimi / OMP / Copilot / CodeBuddy 之间循环，`^G` 切聚合维度，`^F` 隐藏 / 显示一次性会话，`^D` 删除或归档选中的文件型历史会话（需二次确认；Codex 可选归档保留 CC Switch 统计，共享 SQLite 来源自动拒绝），`⏎` 选中，`Esc` 取消，`F1` / `?`（搜索框为空时）弹出完整键位表。
 选中会话后进第二步：列出所有 pane（带忙闲状态）+「新分一个 pane」+「新开 window」+「只打印」。
 
 **侧栏里**：上半段是**正在跑的格子**（选中 → `swap-pane` 换进主格，进程不断），下半段是**历史**
 （选中 → 后台新窗口里 resume 再换进来）。由外部 AI 或脚本发起的一次性 / 非交互调用（如 `codex exec` / MCP、`claude -p` / SDK、`agy` 无标题一次性调用、`gemini` subagent/headless、`copilot` 非交互模式、`codebuddy` SDK/队友会话）
-不会隐藏，但在侧栏、浮层与 `atm list` 中会统一沉底到末尾，以免挤占常用对话；按 `^F`（或启动加 `--no-oneshot`）可一键隐藏。`⏎` 换进主格，`^T` 挑具体换进哪格，`^X` 把选中的收进 `bg`，
+不会隐藏，但在侧栏、浮层与 `atm list` 中会统一沉底到末尾，以免挤占常用对话；按 `^F`（或启动加 `--no-oneshot`）可一键隐藏。`⏎` 换进主格，`^T` 挑具体换进哪格，`^X` 把选中的收进 `bg`，`^D` 删除或归档选中的历史会话（需二次确认，不作用于运行中的格子），
 `Tab` 切来源，`^F` 隐藏 / 显示一次性会话，`^R` 重建索引，`^C` 退出，`F1` / `?` 看完整键位。
 
 **命令行**同样能用（不在 tmux 里时 `pick` 自动退化成打印命令，`eval "$(atm pick --print)"`）：
@@ -37,6 +37,7 @@ atm swap %7 --into %3     # 把 %7 换进 %3
 atm park                  # 当前格子收进 bg
 atm prune -n              # 看看 bg 里有哪些空闲 shell 可以关（去掉 -n 才真关）
 atm cleanup               # 预览待清理的一次性会话（不动磁盘）；--archive 归档 Codex 到 archived_sessions/（CC Switch 仍计入用量）；--delete --older-than 7d 删除超期旧文件
+atm delete <id...>        # 手动永久删除指定文件型会话（别名 atm rm；支持前缀/多条/--source/--archive/-n/-y/--json；绝不碰共享 SQLite 库）
 atm index --rebuild       # 清缓存全量重建
 atm restore               # 重启之后：把上次的会话填回恢复出来的空格子
 atm update                # 升级 atm 自己（识别 uv tool / pipx / pip）；--check 只看不升。镜像没同步到新版时会改直连 PyPI 再试

@@ -20,15 +20,25 @@ from datetime import UTC, datetime
 from . import dispatch as dispatch_mod
 from . import harnesses, health, sidebar, tmux
 from . import index as index_mod
+from .cleanup import CleanupAction
 from .dispatch import DispatchError, DispatchTarget, MemoryLimit
 from .fuzzy import ScoredEntry, rank, score
 from .i18n import _
 from .model import SOURCE_TAG, SessionEntry, Source
 from .sidebar import SidebarError
-from .text import display_width, humanize_age, pad_display, tail_display, truncate_display
+from .text import (
+    display_width,
+    humanize_age,
+    pad_display,
+    strip_control,
+    tail_display,
+    truncate_display,
+)
 from .tmux import Pane
 from .tui import (
+    _KEEP_CONFIRM,
     _KEY_BACKSPACE,
+    _KEY_CTRL_D,
     _KEY_CTRL_F,
     _KEY_CTRL_N,
     _KEY_CTRL_P,
@@ -37,8 +47,12 @@ from .tui import (
     _KEY_ESC,
     _KEY_TAB,
     _color,
+    _confirm_delete_decision,
     _drain_input,
+    _execute_pending_delete,
     _has_pending_input,
+    _PendingDelete,
+    _prepare_pending_delete,
     _Screen,
 )
 
@@ -132,6 +146,8 @@ class _Sidebar(_Screen):
         self._status_until = 0.0
         # 非 None = 正在为这条选「换进哪格」（Ctrl-T 进入，Esc 退出）
         self._placing: Placeable | None = None
+        # 非 None = 正在二次确认删除/归档这条历史会话（Ctrl-D 进入）
+        self._confirm_delete: _PendingDelete | None = None
         self._panes_at = 0.0
         self._index_at = 0.0
         self._health_at = 0.0
@@ -230,6 +246,7 @@ class _Sidebar(_Screen):
             ("Enter", _("运行中：换进主格；历史：后台恢复再换进主格")),
             ("^T", _("先挑换进哪格（数字 = prefix+q 显示的编号）")),
             ("^X", _("把选中的格子收进后台窗口 bg，进程继续跑")),
+            ("^D", _("删除或归档当前选中的历史会话（需确认）")),
             ("Tab", _("切来源：全部 → {sources}").format(sources=harnesses.tab_cycle_label())),
             ("^F", _("隐藏 / 显示一次性会话")),
             ("^R", _("重建索引并刷新格子")),
@@ -248,6 +265,21 @@ class _Sidebar(_Screen):
         )
 
     def _handle_key(self, key: object, stdscr: curses.window) -> None:
+        if self._confirm_delete is not None:
+            decision = _confirm_delete_decision(self._confirm_delete, key, stdscr)
+            if decision is _KEEP_CONFIRM:
+                return
+            pending = self._confirm_delete
+            self._confirm_delete = None
+            if isinstance(decision, CleanupAction):
+                ok, msg = _execute_pending_delete(pending, decision)
+                self._say(msg)
+                if ok:
+                    self._remove_entry(pending.entry)
+            else:
+                self._say(_("已取消"))
+            return
+
         if self._help_key(key, typing=bool(self._query)):
             return
         if isinstance(key, str):
@@ -289,6 +321,8 @@ class _Sidebar(_Screen):
                 self._say(_("已重建索引"))
             elif code == _KEY_CTRL_X:
                 self._park()
+            elif code == _KEY_CTRL_D:
+                self._begin_delete()
             elif (code >= 32 or code == -1) and self._placing is None:
                 self._query += key
                 self._recompute()
@@ -413,6 +447,42 @@ class _Sidebar(_Screen):
             self._say(str(exc))
         self._refresh_panes(force=True)
         self._recompute(keep_cursor=True)
+
+    def _begin_delete(self) -> None:
+        if self._placing is not None:
+            return
+        row = self._selected()
+        if row is None or isinstance(row, SlotRow):
+            return
+        if isinstance(row, RunningRow):
+            self._say(_("仅历史会话可删除；运行中的格子请用 ^X 收后台"))
+            return
+        pending, err = _prepare_pending_delete(row.entry)
+        if pending is None:
+            self._say(err or "")
+            return
+        self._confirm_delete = pending
+
+    def _remove_entry(self, entry: SessionEntry) -> None:
+        old_cursor = self._cursor
+        target_key = (entry.source, entry.id, entry.path)
+        self._entries = tuple(e for e in self._entries if (e.source, e.id, e.path) != target_key)
+        self._missing = dispatch_mod.missing_cwds(self._entries)
+        self._index_at = time.monotonic()
+        self._recompute()
+        if not self._rows:
+            return
+        clamped = max(0, min(old_cursor, len(self._rows) - 1))
+        if self._is_selectable(clamped):
+            self._cursor = clamped
+            return
+        for direction in (1, -1):
+            probe = clamped
+            while 0 <= probe < len(self._rows):
+                if self._is_selectable(probe):
+                    self._cursor = probe
+                    return
+                probe += direction
 
     def _say(self, text: str) -> None:
         self._status = text
@@ -583,6 +653,25 @@ class _Sidebar(_Screen):
     def _draw_footer(self, stdscr: curses.window, height: int, width: int) -> None:
         if height < 3:
             return
+        if self._confirm_delete is not None:
+            entry = self._confirm_delete.entry
+            named = f"⟨{entry.name}⟩ " if entry.name else ""
+            title = truncate_display(strip_control(named + entry.title), max(6, width - 8))
+            if self._confirm_delete.can_archive:
+                prompt = _("删「{title}」？").format(title=title)
+                hint = _("a归档 d永删 Esc取消")
+            else:
+                prompt = _("永删「{title}」？").format(title=title)
+                hint = _("y确认永删  Esc取消")
+            self._put(
+                stdscr,
+                height - 2,
+                0,
+                truncate_display(prompt, width - 1),
+                _color(6) | curses.A_BOLD,
+            )
+            self._put(stdscr, height - 1, 0, truncate_display(hint, width - 1), _color(2))
+            return
         line = ""
         if time.monotonic() < self._status_until:
             line = self._status
@@ -608,7 +697,7 @@ class _Sidebar(_Screen):
                 line = f"{gone}{oneshot}{e.project_name}  {dispatch_mod.size_label(e)}".rstrip()
         self._put(stdscr, height - 2, 0, truncate_display(line, width - 1), _color(5))
         # 32 列放不下全部键位；完整清单在 F1/? 浮层里
-        hint = _("⏎换入 ^T选格 ^X收后台 ?帮助")
+        hint = _("⏎换 ^T格 ^D删 ^X藏 ?帮助")
         if self._placing is not None:
             hint = _("数字/⏎ 选格  Esc 取消")
         self._put(stdscr, height - 1, 0, truncate_display(hint, width - 1), _color(5))
