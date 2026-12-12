@@ -18,12 +18,12 @@
 | `prefix + B` | 現在の pane をバックグラウンドウィンドウ `bg` に退避——プロセスは動き続け、後でサイドバーから戻せる |
 | `prefix + m` | **ペインのステータス表示**：各 pane の上枠の右に詰まり状態（`✓` / `⚠回収 high 464/s` …）、もう一度押すと消える。tmux 標準の `m`（pane のマーク）を置き換える；`M` はそのまま。キー変更：`atm config keys.health` |
 
-**ポップアップ内**：文字入力であいまい検索、`↑↓` / `^N` `^P` で移動、`Tab` で 全部 / Claude / Codex / Pi / Gemini / opencode / agy / Grok / MCode / Kimi / OMP / Copilot / CodeBuddy を巡回、`^G` でグループ切替、`^F` で一時セッションの表示/非表示を切替、`⏎` で選択、`Esc` でキャンセル、`F1` / `?`（検索欄が空のとき）でキー一覧。
+**ポップアップ内**：文字入力であいまい検索、`↑↓` / `^N` `^P` で移動、`Tab` で 全部 / Claude / Codex / Pi / Gemini / opencode / agy / Grok / MCode / Kimi / OMP / Copilot / CodeBuddy を巡回、`^G` でグループ切替、`^F` で一時セッションの表示/非表示を切替、`^D` で選択中のファイル型履歴セッションを削除/アーカイブ（要確認；Codex は CC Switch 集計を保つアーカイブも選択可、共有 SQLite ソースは拒否）、`⏎` で選択、`Esc` でキャンセル、`F1` / `?`（検索欄が空のとき）でキー一覧。
 選択後は第二段階：全 pane（忙閑状態付き）+「新しく pane を分割」+「新しい window」+「表示のみ」。
 
 **サイドバー内**：上半分は**実行中の pane**（選択 → `swap-pane` でメインへ、プロセスは継続）、下半分は**履歴**
 （選択 → バックグラウンドの新 window で resume してから入れ替え）。スクリプトや別 AI から呼ばれた一回限り・非対話セッション
-（`codex exec` / MCP、`claude -p` / SDK、無題の一時 `agy`、`gemini` subagent/headless、`copilot` 非対話モード、`codebuddy` SDK/チームメイト実行など）は削除せず検索可能なまま、サイドバー・ポップアップ・`atm list` の末尾にまとめて配置される（`^F` または `--no-oneshot` で非表示切替）。`⏎` でメインへ、`^T` でどの pane に入れるか指定、`^X` で選択中を `bg` に退避、
+（`codex exec` / MCP、`claude -p` / SDK、無題の一時 `agy`、`gemini` subagent/headless、`copilot` 非対話モード、`codebuddy` SDK/チームメイト実行など）は削除せず検索可能なまま、サイドバー・ポップアップ・`atm list` の末尾にまとめて配置される（`^F` または `--no-oneshot` で非表示切替）。`⏎` でメインへ、`^T` でどの pane に入れるか指定、`^X` で選択中を `bg` に退避、`^D` で選択中の履歴セッションを削除/アーカイブ（要確認、実行中の pane には作用しない）、
 `Tab` でソース切替、`^F` で一時セッション表示切替、`^R` でインデックス再構築、`^C` で終了、`F1` / `?` でキー一覧。
 
 **コマンドライン**からも使える（tmux 外では `pick` がコマンド表示に降格：`eval "$(atm pick --print)"`）：
@@ -37,6 +37,7 @@ atm swap %7 --into %3     # %7 を %3 に入れ替え
 atm park                  # 現在の pane を bg へ
 atm prune -n              # bg の中の閉じられる idle shell を表示（-n を外すと実際に閉じる）
 atm cleanup               # 一時セッションをプレビュー（ファイル変更なし）；--archive で Codex を archived_sessions/ へ移動（CC Switch 集計維持）；--delete --older-than 7d で古いファイルを削除
+atm delete <id...>        # 指定したファイル型セッションを手動削除（エイリアス atm rm；前方一致・複数指定・--source・--archive・-n・-y・--json 対応；共有 SQLite DB には触れない）
 atm index --rebuild       # キャッシュを消して全再構築
 atm restore               # 再起動のあと：前回のセッションを空の pane に戻す
 atm update                # atm 自身を更新（uv tool / pipx / pip を判別）；--check は確認のみ。ミラーが遅れていれば PyPI 直結で再試行

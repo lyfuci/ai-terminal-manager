@@ -31,7 +31,12 @@ def collect(parser: argparse.ArgumentParser) -> tuple[tuple[str, ...], list[Comm
     specs: list[CommandSpec] = []
     for action in parser._actions:
         if isinstance(action, argparse._SubParsersAction):
-            helps = {a.dest: a.help or "" for a in action._choices_actions}
+            helps: dict[str, str] = {}
+            for choice_action in action._choices_actions:
+                text = choice_action.help or ""
+                helps[choice_action.dest] = text
+                for alias in choice_action.option_strings:
+                    helps[alias] = text
             for name, sub in action.choices.items():
                 specs.append(CommandSpec(name, helps.get(name, ""), tuple(_options_of(sub))))
     return top, specs
@@ -154,7 +159,7 @@ def _fish(top, specs, config_keys, sources) -> str:
     )
     lines.append("complete -c atm -n '__fish_seen_subcommand_from completion' -a 'bash zsh fish'")
     lines.append(
-        "complete -c atm -n '__fish_seen_subcommand_from list pick cleanup' -l source -x "
+        "complete -c atm -n '__fish_seen_subcommand_from list pick cleanup delete rm' -l source -x "
         f"-a '{' '.join(sources)}'"
     )
     return "\n".join(lines) + "\n"

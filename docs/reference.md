@@ -128,7 +128,7 @@ bind-key A display-popup -E -w 80% -h 70% 'atm pick --here'
 - `prefix + B`：把当前格子收进后台窗口 `bg`（进程继续跑，侧栏里还能选回来）。
 - 侧栏里：打字模糊搜索（同时过滤运行中和历史），`⏎` 换进主格，**`^T` 选格**（列出当前窗口的格子，
   编号 = `prefix + q` 屏幕上标的数字，按数字或回车指定换进哪格；历史会话同样适用），
-  `^X` 把选中的格子收进 `bg`，`Tab` 切来源，`^R` 重建索引，`^C` 退出。
+  `^X` 把选中的格子收进 `bg`，`^D` 删除或归档选中的历史会话（需二次确认，不作用于运行中的格子），`Tab` 切来源，`^R` 重建索引，`^C` 退出。
 - 列表每秒刷一次 `list-panes`，AI 格子优先显示后台同步的 `@atm_title`，其次用 pane 原生标题（Claude Code 自己会设为 `✳ <任务名>`）。不发 OSC 标题的 CLI（如 `agy` 或部分自定义 harness）若仍留着宿主机名占位，侧栏和边框会自动回退成 `<命令>  <目录名>`；`atm health --watch` 还会持续同步 `agy` 的实时会话名（含裸启动、`/rename` 与 `/resume`）及命令行按 ID 恢复的会话标题。
 
 不进 TUI 的等价命令（脚本 / 键位里用）：
@@ -140,6 +140,7 @@ atm swap %7 --into %3                      # 指定换进 %3
 atm park [%7]                              # 收进 bg（默认当前 pane）
 atm prune [-n]                             # 关掉 bg 里空闲的 shell 格子（-n 只看不关）
 atm cleanup [--archive|--delete] [-n] [-y] # 预览 / 归档 / 删除文件型一次性会话（默认仅预览；--delete 默认保护最近 7d）
+atm delete <id...> [--archive] [-n] [-y]   # 手动删除/归档指定文件型会话（别名 atm rm；支持常规与已命名会话，绝不碰共享 SQLite 库）
 ```
 
 几条实测过的边界（tmux 3.6，`research/experiments/2026-09-02-sidebar-swap/`，22 项全过）：
@@ -817,7 +818,10 @@ scope   current = 2633M      ← 比软上限高出 600M，一直下不来
 - 标题优先尾部/头部最新 `type:"ai-title"`（`aiTitle`），其次首条非 `providerData.isMeta` 的用户 `message`，队友会话无用户消息时回退首条 `assistant` 消息；无对话内容的纯元信息文件跳过；仅含 `sdk`/`sdk-*` 入口或无用户消息的队友会话标为 `one_shot=True`
 - 恢复：`codebuddy --resume <id>`
 
-**索引与浏览全程只读；仅显式 `atm cleanup` 允许归档或删除文件型一次性会话。** 默认预览不改盘，需显式 `--archive`（仅 Codex，移至 `archived_sessions/` 并尽力同步已存在的 `state_5.sqlite`）或 `--delete`（默认保护最近 7 天，绝不触碰常规会话、手动命名会话或 `opencode`/`agy`/`mcode` 共享 SQLite 库）。
+**索引与浏览全程只读；仅显式清理 / 手动删除入口允许修改文件型会话。**
+- `atm cleanup` 仅面向**文件型一次性会话**，默认预览不改盘，需显式 `--archive`（仅 Codex，移至 `archived_sessions/` 并尽力同步已存在的 `state_5.sqlite`）或 `--delete`（默认保护最近 7 天，绝不触碰常规会话或手动命名会话）。
+- `atm delete` / `atm rm <id...>` 及 `pick` / `sidebar` 里的 `^D`（带二次确认，侧栏只作用于历史会话、绝不杀运行中 pane）支持手动永久删除或归档（Codex）用户指定的任意**文件型会话**（含常规与已命名会话）。
+- 以上所有路径均绝不修改 `opencode` / `agy` / `mcode` 的共享 SQLite 库。
 
 ## 安全
 

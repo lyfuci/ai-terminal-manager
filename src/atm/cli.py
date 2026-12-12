@@ -489,6 +489,42 @@ def _build_parser() -> argparse.ArgumentParser:
     p_cleanup.add_argument("--json", action="store_true", help=_("机器可读输出"))
     p_cleanup.set_defaults(handler=_cmd_cleanup)
 
+    p_delete = sub.add_parser(
+        "delete",
+        aliases=["rm"],
+        help=_("手动删除或归档指定会话（按 id，支持常规与已命名会话，绝不碰共享 SQLite 库）"),
+        description=_(
+            "atm delete <id...>                       永久删除指定的文件型会话（带交互确认）\n"
+            "atm rm <id...> --dry-run                 只预览，不修改任何文件\n"
+            "atm delete <id...> --archive             归档 Codex 会话到 archived_sessions/\n"
+            "atm rm <id...> --source codex -y         按来源消歧并跳过确认执行"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    p_delete.add_argument(
+        "session_ids",
+        nargs="+",
+        metavar="SESSION_ID",
+        help=_("要删除或归档的会话 id（支持前缀，可传多个）"),
+    )
+    p_delete.add_argument(
+        "--source",
+        choices=[s.value for s in Source],
+        help=_("限定来源（不同 CLI 有同前缀 id 时用于消歧）"),
+    )
+    p_delete.add_argument(
+        "--archive",
+        action="store_true",
+        help=_("将 Codex 会话移入 archived_sessions/ 而非永久删除（CC Switch 仍计入用量）"),
+    )
+    p_delete.add_argument("--no-cache", action="store_true", help=_("强制重新解析，不读缓存"))
+    p_delete.add_argument(
+        "-n", "--dry-run", action="store_true", help=_("只预览，不移动也不删除任何文件")
+    )
+    p_delete.add_argument("-y", "--yes", action="store_true", help=_("跳过交互确认直接执行"))
+    p_delete.add_argument("--json", action="store_true", help=_("机器可读输出"))
+    p_delete.set_defaults(handler=_cmd_delete)
+
     p_health = sub.add_parser(
         "health", help=_("格子健康：哪格正在被拖慢 / 卡住，以及最近卡过几次、多久")
     )
@@ -1224,6 +1260,173 @@ def _print_cleanup_outcome(outcome) -> None:
     else:
         print(
             _("已删除 {n} 条一次性会话（释放 {size}）").format(
+                n=len(outcome.succeeded), size=cleanup.format_bytes(outcome.freed_bytes)
+            )
+        )
+
+    if outcome.skipped:
+        print(
+            _("跳过 {n} 条（加 --dry-run 查看原因）").format(n=len(outcome.skipped)),
+            file=sys.stderr,
+        )
+    for item, err in outcome.failed:
+        print(
+            _("失败：{path}（{err}）").format(path=item.entry.path, err=err),
+            file=sys.stderr,
+        )
+
+
+def _resolve_session_ids(
+    entries: Sequence[SessionEntry], raw_ids: Sequence[str]
+) -> tuple[SessionEntry, ...] | None:
+    """按精确 id 或唯一前缀把多个 id 全部解析成 SessionEntry；任一缺失或歧义即中止。"""
+    resolved: list[SessionEntry] = []
+    for raw_id in raw_ids:
+        matches = [e for e in entries if e.id == raw_id]
+        if not matches:
+            matches = [e for e in entries if e.id.startswith(raw_id)]
+        if not matches:
+            print(_("atm: 找不到会话 {session_id}").format(session_id=raw_id), file=sys.stderr)
+            return None
+        if len(matches) > 1:
+            print(
+                _("atm: {session_id} 匹配到 {n} 条，请给更长的前缀或加 --source：").format(
+                    session_id=raw_id, n=len(matches)
+                ),
+                file=sys.stderr,
+            )
+            for entry in matches[:10]:
+                tag = SOURCE_TAG.get(entry.source, "??")
+                print(
+                    f"  {tag} {entry.id}  {truncate_display(strip_control(entry.title), 60)}",
+                    file=sys.stderr,
+                )
+            return None
+        resolved.append(matches[0])
+    return tuple(resolved)
+
+
+def _cmd_delete(args: argparse.Namespace) -> int:
+    cleanup = _cleanup_mod()
+    action = cleanup.CleanupAction.ARCHIVE if args.archive else cleanup.CleanupAction.DELETE
+    source = Source(args.source) if getattr(args, "source", None) else None
+
+    result = index_mod.build(
+        use_cache=not getattr(args, "no_cache", False),
+        sources={source} if source else None,
+    )
+    pool = (
+        tuple(e for e in result.entries if e.source is source)
+        if source is not None
+        else result.entries
+    )
+    targets = _resolve_session_ids(pool, args.session_ids)
+    if targets is None:
+        return EXIT_ERROR
+
+    plan = cleanup.plan_manual_delete(targets, action=action)
+    if args.dry_run:
+        if args.json:
+            print(
+                json.dumps(cleanup.plan_to_json(plan, dry_run=True), ensure_ascii=False, indent=2)
+            )
+        else:
+            _print_manual_delete_plan(plan, dry_run=True)
+        return EXIT_OK
+
+    if not plan.items:
+        if args.json:
+            print(
+                json.dumps(cleanup.plan_to_json(plan, dry_run=False), ensure_ascii=False, indent=2)
+            )
+        else:
+            _print_manual_delete_plan(plan, dry_run=False)
+        return EXIT_ERROR if plan.skipped else EXIT_OK
+
+    if not args.yes:
+        if args.json and not sys.stdin.isatty():
+            print(
+                _("非交互环境使用 --json 执行修改操作需要加 --yes（预览请加 --dry-run）。"),
+                file=sys.stderr,
+            )
+            return EXIT_CANCELLED
+        if not args.json:
+            _print_manual_delete_plan(plan, dry_run=False)
+        prompt = (
+            _("确认归档这 {n} 条会话到 archived_sessions/？").format(n=len(plan.items))
+            if action is cleanup.CleanupAction.ARCHIVE
+            else _("确认永久删除这 {n} 条会话（共 {size}）？").format(
+                n=len(plan.items), size=cleanup.format_bytes(plan.total_bytes)
+            )
+        )
+        if not _confirm(prompt):
+            return EXIT_CANCELLED
+
+    outcome = cleanup.execute_cleanup(plan)
+    if args.json:
+        print(json.dumps(cleanup.outcome_to_json(outcome), ensure_ascii=False, indent=2))
+    else:
+        _print_manual_delete_outcome(outcome)
+    return EXIT_ERROR if outcome.failed else EXIT_OK
+
+
+def _print_manual_delete_plan(plan, *, dry_run: bool) -> None:
+    cleanup = _cleanup_mod()
+    now = datetime.now(tz=UTC)
+    for warn in plan.warnings:
+        print(f"⚠ {warn}", file=sys.stderr)
+
+    if plan.items:
+        verb = _("将归档") if plan.action is cleanup.CleanupAction.ARCHIVE else _("将永久删除")
+        print(
+            _("{verb} {n} 条会话（共 {size}）：").format(
+                verb=verb, n=len(plan.items), size=cleanup.format_bytes(plan.total_bytes)
+            )
+        )
+        for item in plan.items:
+            entry = item.entry
+            age = humanize_age((now - entry.updated_at).total_seconds())
+            tag = SOURCE_TAG.get(entry.source, "??")
+            size = cleanup.format_bytes(entry.size_bytes)
+            named = f"⟨{entry.name}⟩ " if entry.name else ""
+            print(
+                f"  {pad_display(age, 4)} {tag} {pad_display(size, 7)} "
+                f"{pad_display(strip_control(entry.project_name), 22)} "
+                f"{truncate_display(strip_control(named + entry.title), 60)}"
+            )
+            print(f"     {entry.id}")
+    elif not plan.skipped:
+        print(_("没有可处理的会话。"), file=sys.stderr)
+
+    if plan.skipped:
+        print(_("跳过 {n} 条：").format(n=len(plan.skipped)), file=sys.stderr)
+        for item in plan.skipped:
+            entry = item.entry
+            tag = SOURCE_TAG.get(entry.source, "??")
+            print(
+                f"  {tag} {entry.id}  {truncate_display(strip_control(entry.title), 40)}"
+                f" — {item.skip_reason}",
+                file=sys.stderr,
+            )
+
+    if dry_run and plan.items:
+        print(_("（--dry-run 预览模式，未修改任何文件）"), file=sys.stderr)
+
+
+def _print_manual_delete_outcome(outcome) -> None:
+    cleanup = _cleanup_mod()
+    for warn in outcome.warnings:
+        print(f"⚠ {warn}", file=sys.stderr)
+
+    if outcome.action is cleanup.CleanupAction.ARCHIVE:
+        print(
+            _("已归档 {n} 条会话到 archived_sessions/（共 {size}，CC Switch 仍计入用量）").format(
+                n=len(outcome.succeeded), size=cleanup.format_bytes(outcome.freed_bytes)
+            )
+        )
+    else:
+        print(
+            _("已删除 {n} 条会话（释放 {size}）").format(
                 n=len(outcome.succeeded), size=cleanup.format_bytes(outcome.freed_bytes)
             )
         )

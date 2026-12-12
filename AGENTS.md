@@ -12,7 +12,7 @@ src/atm/            product code (src layout, zero runtime deps, Python >= 3.11)
   sources/          one adapter per CLI: discover() -> Iterator[FileRef], parse(ref) -> SessionEntry | None
                     opencode, agy, and mcode use SQLite: they synthesise `<db>#<session_id>` FileRefs, connections are mode=ro
   index.py          aggregation + cache; MUST NOT import tmux.py (keeps the door open for other backends)
-  cleanup.py        explicit opt-in archiving / deletion of file-backed one-shot sessions (`atm cleanup`); MUST NOT import tmux.py
+  cleanup.py        explicit opt-in archiving / deletion of file-backed sessions (`atm cleanup` for one-shot batches, `atm delete`/`rm` and TUI `^D` for user-selected sessions); MUST NOT import tmux.py
   titles.py         live AI pane title resolver (/proc + session metadata); MUST NOT import tmux.py
   dispatch.py       resume command construction + cgroup memory gate (auto-sized) + dispatch into a pane;
                     also reads back cgroup pressure so `atm doctor` can say a session is being throttled
@@ -48,8 +48,11 @@ uv build                               # wheel + sdist; sdist excludes research/
 1. **Session data is read-only during indexing and browsing.** `~/.claude/projects/`, `~/.codex/`, `~/.pi/agent/sessions/`, `~/.gemini/tmp/`,
    `~/.gemini/antigravity-cli/`, `~/.local/share/opencode/opencode.db`, `~/.grok/`, `~/.minimax/`, `~/.kimi-code/`,
    `~/.omp/`, `~/.copilot/session-state/`, `~/.codebuddy/projects/` belong to the CLIs.
-   `index`, `list`, `pick`, `sidebar`, `doctor`, and `restore` are strictly read-only.
-   The sole opt-in exception is the explicit `atm cleanup` subcommand (preview/dry-run by default; requires `--archive` or `--delete` + confirmation/`--yes`), which may only archive or delete **file-backed one-shot/demoted** sessions — never regular interactive sessions, never manually named sessions, and never shared SQLite databases (`opencode`, `agy`, `mcode`). Tests use `tmp_path` fixtures only.
+   `index`, `list`, `doctor`, and `restore` are strictly read-only; browsing in `pick` and `sidebar` is also read-only.
+   The only opt-in mutating paths are:
+   - `atm cleanup` (preview/dry-run by default; requires `--archive` or `--delete` + confirmation/`--yes`), which may only archive or delete **file-backed one-shot/demoted** sessions — never regular interactive sessions and never manually named sessions.
+   - Manual deletion/archiving via `atm delete` / `atm rm <id...>` (interactive confirmation required unless `-y`) and `^D` on a history row in `pick` / `sidebar` (always two-step confirmed; sidebar `^D` never kills running panes), which may delete or archive user-selected **file-backed** sessions (including regular and named sessions).
+   Neither path may ever modify shared SQLite databases (`opencode`, `agy`, `mcode`). Tests use `tmp_path` fixtures only.
 2. **tmux through the public CLI only.** Never read or write `/tmp/tmux-<uid>/*` sockets; never parse anything but
    the documented control-mode (`-CC`) text protocol.
 3. **tmux experiments on a real machine use `tmux -L <name> -f /dev/null` — both flags — and `kill-server` when done.**

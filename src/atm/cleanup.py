@@ -1,12 +1,14 @@
-"""`atm cleanup`：安全归档或清理一次性（one-shot）会话文件。
+"""`atm cleanup` 与手动删除/归档（`atm delete` / `rm`、TUI `^D`）。
 
 设计原则（与 AGENTS.md 硬规则第 1 条的显式例外边界）：
-- 索引 / 列表 / 选择器 / 侧栏 / 体检 / 恢复全程保持只读，永不修改 CLI 会话目录。
-- 仅在用户显式运行 `atm cleanup --archive` 或 `atm cleanup --delete` 时才动文件；
-  不带动作参数或带 `--dry-run` 一律只预览，不碰磁盘。
-- **绝不触碰**常规交互会话、用户手动命名会话（`entry.name`），以及共享 SQLite 库来源
-  （`opencode` / `agy` / `mcode`）。
-- Codex 优先推荐 `--archive`：把 rollout 移到 `<codex_home>/archived_sessions/` 并尽力
+- 索引 / 列表 / 选择器浏览 / 侧栏刷新 / 体检 / 恢复全程保持只读，永不自动修改 CLI 会话目录。
+- 仅在用户显式触发以下两个入口时才动文件：
+  1. `atm cleanup --archive` / `--delete`：批量处理一次性（one-shot）会话；不带动作或带
+     `--dry-run` 一律只预览，**绝不触碰**常规交互或手动命名会话（`entry.name`）。
+  2. `atm delete`（别名 `rm`）与 `pick`/`sidebar` 内的 `^D`：由用户显式选中目标并二次确认后，
+     归档（Codex）或删除指定的文件型会话（允许常规与已命名会话）。
+- 共享 SQLite 库来源（`opencode` / `agy` / `mcode`）一律跳过并拒绝按路径删除。
+- Codex 优先推荐归档：把 rollout 移到 `<codex_home>/archived_sessions/` 并尽力
   同步已存在的 `state_5.sqlite`（`archived=1` / `rollout_path`），CC Switch 照常扫描
   `archived_sessions/` 统计 token 用量，零漏统计，且 `atm` 与 `codex resume` 立刻清爽。
 - 本模块不 import `tmux` / `curses`，纯标准库，测试全部走 `tmp_path`。
@@ -191,6 +193,61 @@ def plan_cleanup(
     )
 
 
+def can_archive(entry: SessionEntry) -> bool:
+    """判断单条会话是否支持原生归档（当前仅 Codex sessions/ 下未冲突的 rollout）。"""
+    return _classify_archive(entry).actionable
+
+
+def classify_manual(entry: SessionEntry, *, action: CleanupAction) -> CleanupItem:
+    """按手动删除/归档规则分类单条用户显式选中的会话（不限制是否 one-shot / 已命名）。"""
+    return _classify_entry(entry, action=action)
+
+
+def plan_manual_delete(
+    entries: Iterable[SessionEntry],
+    *,
+    action: CleanupAction = CleanupAction.DELETE,
+    now: datetime | None = None,
+) -> CleanupPlan:
+    """为用户显式选中的会话生成手动删除或归档计划（纯只读，去重，允许常规与已命名会话）。"""
+    if action is CleanupAction.PREVIEW:
+        raise CleanupError(_("手动操作计划只接受 DELETE 或 ARCHIVE"))
+
+    ref_now = now or datetime.now(tz=UTC)
+    actionable: list[CleanupItem] = []
+    skipped: list[CleanupItem] = []
+    warnings: list[str] = []
+    seen: set[tuple[Source, str, str]] = set()
+
+    for entry in entries:
+        key = (entry.source, entry.id, entry.path)
+        if key in seen:
+            continue
+        seen.add(key)
+
+        item = classify_manual(entry, action=action)
+        if item.actionable:
+            actionable.append(item)
+        else:
+            skipped.append(item)
+
+    if action is CleanupAction.DELETE and any(
+        (ref_now - item.entry.updated_at).total_seconds() < RECENT_DELETE_WARN_SECONDS
+        for item in actionable
+    ):
+        warnings.append(
+            _("提示：删除 10 分钟内的会话可能早于 CC Switch 同步用量；Codex 建议改用 --archive")
+        )
+
+    return CleanupPlan(
+        action=action,
+        items=tuple(actionable),
+        skipped=tuple(skipped),
+        older_than=None,
+        warnings=tuple(warnings),
+    )
+
+
 def execute_cleanup(
     plan: CleanupPlan,
     *,
@@ -344,6 +401,66 @@ def _classify_delete(entry: SessionEntry) -> CleanupItem:
             target_path=session_dir,
         )
 
+    if entry.source is Source.GROK:
+        session_dir = src.parent
+        under_grok_sessions = any(
+            parent.name in ("sessions", "archived_sessions") for parent in session_dir.parents
+        )
+        if (
+            src.name != "summary.json"
+            or session_dir.name != entry.id
+            or session_dir.is_symlink()
+            or not under_grok_sessions
+        ):
+            return CleanupItem(
+                entry=entry,
+                action=CleanupAction.DELETE,
+                skip_reason=_("会话目录结构不匹配预期，已跳过"),
+            )
+        if not src.is_file():
+            return CleanupItem(
+                entry=entry,
+                action=CleanupAction.DELETE,
+                skip_reason=_("会话文件已不存在"),
+            )
+        return CleanupItem(
+            entry=entry,
+            action=CleanupAction.DELETE,
+            target_path=session_dir,
+        )
+
+    if entry.source is Source.KIMI:
+        if len(src.parts) < 5 or src.parts[-3:] != ("agents", "main", "wire.jsonl"):
+            return CleanupItem(
+                entry=entry,
+                action=CleanupAction.DELETE,
+                skip_reason=_("会话目录结构不匹配预期，已跳过"),
+            )
+        session_dir = src.parents[2]
+        if (
+            session_dir.name != entry.id
+            or session_dir.parent.parent.name != "sessions"
+            or session_dir.is_symlink()
+            or src.parent.is_symlink()
+            or src.parents[1].is_symlink()
+        ):
+            return CleanupItem(
+                entry=entry,
+                action=CleanupAction.DELETE,
+                skip_reason=_("会话目录结构不匹配预期，已跳过"),
+            )
+        if not src.is_file():
+            return CleanupItem(
+                entry=entry,
+                action=CleanupAction.DELETE,
+                skip_reason=_("会话文件已不存在"),
+            )
+        return CleanupItem(
+            entry=entry,
+            action=CleanupAction.DELETE,
+            target_path=session_dir,
+        )
+
     if entry.source in _SINGLE_FILE_DELETE_SOURCES:
         if not src.is_file():
             return CleanupItem(
@@ -437,7 +554,18 @@ def _delete_item(item: CleanupItem) -> CleanupItem:
         raise OSError(_("拒绝删除符号链接：{path}").format(path=target))
 
     if item.entry.source is Source.COPILOT:
-        if not target.is_dir() or not (target / "events.jsonl").is_file():
+        sentinel = target / "events.jsonl"
+        if not target.is_dir() or sentinel.is_symlink() or not sentinel.is_file():
+            raise FileNotFoundError(str(target))
+        shutil.rmtree(target)
+    elif item.entry.source is Source.GROK:
+        sentinel = target / "summary.json"
+        if not target.is_dir() or sentinel.is_symlink() or not sentinel.is_file():
+            raise FileNotFoundError(str(target))
+        shutil.rmtree(target)
+    elif item.entry.source is Source.KIMI:
+        sentinel = target / "agents" / "main" / "wire.jsonl"
+        if not target.is_dir() or sentinel.is_symlink() or not sentinel.is_file():
             raise FileNotFoundError(str(target))
         shutil.rmtree(target)
     else:
@@ -641,11 +769,14 @@ __all__: Sequence[str] = (
     "CleanupItem",
     "CleanupOutcome",
     "CleanupPlan",
+    "can_archive",
+    "classify_manual",
     "execute_cleanup",
     "format_bytes",
     "item_to_json",
     "outcome_to_json",
     "parse_duration",
     "plan_cleanup",
+    "plan_manual_delete",
     "plan_to_json",
 )
