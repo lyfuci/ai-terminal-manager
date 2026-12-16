@@ -58,9 +58,29 @@ def resolve_totals(cfg: config_mod.Config, *, total_bytes: int | None = None) ->
     return high, auto_max
 
 
-def resolve_slice_swap_max(cfg: config_mod.Config) -> str:
-    """总量 slice 的 MemorySwapMax：默认 0 禁 swap；显式开 swap 时不低于 1G 和单会话值。"""
+def resolve_slice_swap_max(
+    cfg: config_mod.Config,
+    *,
+    total_bytes: int | None = None,
+    pure_zram: bool | None = None,
+) -> str:
+    """总量 slice 的 MemorySwapMax：默认 0 禁 swap；
+    `auto` 仅在纯内存 zram0 时按 20%（限 2G~8G）放开。
+    """
     raw = cfg.memory_swap_max.strip()
+    if raw.lower() == "auto":
+        if pure_zram is None:
+            from . import sys_tune
+
+            pure_zram = sys_tune.is_pure_zram_active()
+        if not pure_zram:
+            return "0"
+        total = total_bytes if total_bytes is not None else total_memory_bytes()
+        if not total:
+            return "2G"
+        gib = 1 << 30
+        quota = max(2, min(8, round(total * 0.20 / gib)))
+        return f"{quota}G"
     if is_zero_size(raw):
         return "0"
     if raw.lower() == "infinity":

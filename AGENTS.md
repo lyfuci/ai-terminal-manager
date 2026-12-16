@@ -16,6 +16,8 @@ src/atm/            product code (src layout, zero runtime deps, Python >= 3.11)
   titles.py         live AI pane title resolver (/proc + session metadata); MUST NOT import tmux.py
   dispatch.py       resume command construction + cgroup memory gate (auto-sized) + dispatch into a pane;
                     also reads back cgroup pressure so `atm doctor` can say a session is being throttled
+  toolchain.py      live-load adaptive build toolchain env optimizer (`atm env` + launch/dispatch injection; MUST NOT import tmux.py)
+  sys_tune.py       explicit opt-in system anti-thrash setup (`atm sys-tune`: adaptive zram0 + earlyoom + sysctl + rollback; MUST NOT import tmux.py)
   restore.py        resurrect save file -> restore plan; the boot-restore gate (never overwrites a busy pane)
   tmux.py           every tmux interaction; public CLI only
   install.py / persist.py / guard.py   ~/.tmux.conf key block / resurrect+continuum block / aggregate slice

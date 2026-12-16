@@ -171,7 +171,9 @@ ATM_LANG=en atm --help         # 界面语言：跟系统 LC_ALL / LC_MESSAGES /
 ```bash
 atm config                     # 交互式编辑器：↑↓ 选键，Enter 改/切换，s 保存，? 帮助；右侧面板按界面语言说明选中项（格式 / 默认 / 环境变量 / 来源）（atm config --show 只打印）
 atm config memory.high 4G      # 软上限：可选节流；默认 auto = infinity（防匿名堆触发代码页磁盘颠簸）
-atm config memory.swap-max 0   # swap 上限：默认 0 禁 swap，防止刷盘拖满 SSD IO
+atm config memory.swap-max 0   # swap 上限：默认 0 禁 swap；设 auto 时仅在纯内存 zram0 且无磁盘 swap 下放开压缩配额
+atm config toolchain.mode auto # 编译工具链自适应环境变量：auto（按硬件 + 实时 MemAvailable/活跃会话/PSI 动态算）/ conservative / off
+atm config sys-tune.protect "" # `atm sys-tune` 生成 earlyoom 保护名单时额外追加的进程名/正则（逗号分隔，无空格）
 atm config keys.pick s         # 选择器键（大写 = 只看当前目录）；还有 keys.sidebar、keys.health、keys.popup-width/-height。保存即对运行中的 server 重绑
 atm config tmux.mouse true     # tmux 常用选项：mouse / focus-events / history-limit / base-index / renumber-windows / pane-titles → 写进 ~/.tmux.conf 的独立块，立即生效。你自己的行要是也设了同一个选项，atm 会连行号一起报出来，而不是默默被盖掉
 atm config tmux.pane-titles top      # 每格边框常驻显示 AI 会话标题：off | top | bottom（兼容旧 true/false；tmux 3.6 建议用 bottom 避开 tmux/tmux#4715 横线拖不动）
@@ -231,6 +233,28 @@ atm tune --pane %8 mem +4G   # 跨格子调整指定 pane；-n / --dry-run 只�
 ```
 
 若只抬高 `high` 导致超过当前 `max`，会默认同步把 `max` 抬齐避免提前 OOM（`--no-auto-max` 关闭）；拒绝把 `max` 降到当前已用内存以下（除非 `--force`）。
+
+## 系统防卡死治理（`atm sys-tune`）与编译工具链自适应（`atm env`）
+
+在 Linux / WSL2 下同时开多个 AI 会话跑编译和测试（`cargo` / `tsc` / `vite` / `mvn` / `gradle` / `uv`），容易把内存打穿或拖满磁盘 swap。两条互补命令分别兜住两层：
+
+```bash
+# 1. 按硬件规格 + 当前实时负载自适应计算编译工具链参数（atm 启动/投递/恢复时自动注入；
+#    普通终端也可用 eval 一行复用，不改 ~/.bashrc）
+atm env --explain              # 查看实时 MemAvailable、活跃 AI 会话数、PSI 与各变量取值理由
+eval "$(atm env)"              # 导出 NODE_OPTIONS、CARGO_BUILD_JOBS、RAYON_NUM_THREADS、UV_*、GOMAXPROCS、CMAKE_*、MAVEN_OPTS、GRADLE_OPTS
+atm env --shell fish | source  # fish 语法；--mode conservative / off 可单次覆盖
+
+# 2. 显式一键落地系统层防卡死（自适应 zram0 + 跨版本 earlyoom + sysctl）
+atm sys-tune --dry-run         # 免 sudo 只读预览将写入的受管文件与参数
+atm sys-tune                   # 确认后经 sudo 落地（幂等可重跑；活跃 zram0 不触发 swapoff 防冷页倒灌）
+atm sys-tune --status          # 只读查看 zram / earlyoom / PSI / WSL .wslconfig 状态
+atm sys-tune --uninstall       # 一键回滚全部 atm 托管文件并恢复原始 /etc/default/earlyoom
+```
+
+- **追加不覆盖**：`NODE_OPTIONS` / `MAVEN_OPTS` / `GRADLE_OPTS` 只补缺失参数并保留已有标志；凡用户显式设过的环境变量一律以用户为准。刻意不设置 `OMP_NUM_THREADS` / `OPENBLAS_NUM_THREADS`，避免拖慢 PyTorch / OpenCV。
+- **`earlyoom` 跨版本保护**：自动探测 `earlyoom -h`（v1.8+ 用 `--ignore`，Ubuntu 24.04 自带 v1.7 自动回退 `--avoid`），默认保护系统底座与全部内置/自定义（`harness.commands`）AI CLI，可通过 `atm config sys-tune.protect <名称>` 或 `--protect` 追加额外保护进程。
+- **zram 感知 `memory.swap-max`**：启用纯内存 `zram0` 且无磁盘 swap 后，可按需设 `atm config memory.swap-max auto` 允许闲置旧会话冷页在内存内压缩（零磁盘 IO；只要存在磁盘 swap 或无 zram 仍严格退回 `0`）。
 
 ## 格子卡住了：`atm health`
 

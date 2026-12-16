@@ -55,6 +55,8 @@ RESERVED_SUBCOMMANDS: frozenset[str] = frozenset(
         "rm",
         "health",
         "tune",
+        "env",
+        "sys-tune",
         "doctor",
         "install",
         "update",
@@ -128,6 +130,11 @@ class Config:
     # 自定义 AI CLI 命令名（逗号分隔，如 cursor-agent,aider）：
     # 支持 `atm <命令> [参数...]` 进内存闸门，并在侧栏 / 格子健康里识别为 AI 进程。
     harness_commands: str = ""
+    # 编译工具链运行时自适应注入：auto（按硬件 + 实时 MemAvailable/活跃会话/PSI 动态算）、
+    # conservative（更保守）、off（关闭）。
+    toolchain_mode: str = "auto"
+    # `atm sys-tune` 的 earlyoom 额外保护进程名单（逗号分隔，如 my-proxy,local-llm）。
+    sys_tune_protect: str = ""
 
     def custom_harness_commands(self) -> tuple[str, ...]:
         """解析并去重后的自定义 AI harness 命令名元组。"""
@@ -142,10 +149,11 @@ class Config:
             log.info("这台机器拿不到 cgroup（systemd-run 或 memory 控制器缺），本次不套内存闸门")
             return None
         high, max_ = dispatch.resolve_session_limits(self.memory_high, self.memory_max)
+        swap_max = dispatch.resolve_session_swap_max(self.memory_swap_max)
         return dispatch.MemoryLimit(
             high=high,
             max=max_,
-            swap_max=self.memory_swap_max,
+            swap_max=swap_max,
             slice_name=self.memory_slice,
             user=self.memory_user,
         )
@@ -178,6 +186,8 @@ KEYS: dict[str, str] = {
     "restore.on-boot": "restore_on_boot",
     "restore.min-available": "restore_min_available",
     "harness.commands": "harness_commands",
+    "toolchain.mode": "toolchain_mode",
+    "sys-tune.protect": "sys_tune_protect",
 }
 
 _HELP: dict[str, str] = {
@@ -187,7 +197,9 @@ _HELP: dict[str, str] = {
         "单会话硬上限：超了先回收文件缓存，压不住才快速 OOM 杀掉整个会话。"
         "auto = 物理内存 35%（下限 4G）"
     ),
-    "memory.swap-max": "swap 上限（默认 0 禁 swap，防止刷盘拖满 SSD IO）",
+    "memory.swap-max": (
+        "swap 上限（默认 0 禁 swap；设 auto 时仅在纯内存 zram0 且无磁盘 swap 下放开压缩配额）"
+    ),
     "memory.slice": "所有会话共同归入的 systemd slice，兜总量",
     "memory.user": "systemd-run 是否走 --user（一般 true）",
     "memory.slice-high": (
@@ -218,6 +230,13 @@ _HELP: dict[str, str] = {
     "harness.commands": (
         "自定义 AI CLI 命令名，逗号分隔（如 cursor-agent,aider）；"
         "支持 atm <命令> 进内存闸门及侧栏识别"
+    ),
+    "toolchain.mode": (
+        "编译工具链环境变量自适应策略：auto（按硬件与实时负载动态注入，默认）/ "
+        "conservative（保守）/ off（关闭）"
+    ),
+    "sys-tune.protect": (
+        "atm sys-tune 生成 earlyoom 保护名单时额外追加的进程名/正则（逗号分隔，无空格）"
     ),
 }
 
@@ -498,6 +517,26 @@ def _coerce(key: str, value: object):
         return pane_titles_position(value)
     if key == "harness.commands":
         return _coerce_harness_commands(key, value)
+    if key == "toolchain.mode":
+        low = s.lower()
+        if not isinstance(value, str) or low not in ("auto", "conservative", "off"):
+            raise ConfigError(
+                _("{key} 只能是 auto、conservative 或 off，收到 {value!r}").format(
+                    key=key, value=value
+                )
+            )
+        return low
+    if key == "sys-tune.protect":
+        if not isinstance(value, str):
+            raise ConfigError(
+                _("{key} 要逗号分隔的进程名字符串，收到 {value!r}").format(key=key, value=value)
+            )
+        from . import sys_tune
+
+        try:
+            return ",".join(sys_tune.parse_protect_patterns(value))
+        except ValueError as exc:
+            raise ConfigError(str(exc)) from exc
     if key == "keys.conf-path":
         return str(Path(s).expanduser().resolve()) if s else ""
     if key == "memory.slice":
@@ -506,7 +545,13 @@ def _coerce(key: str, value: object):
                 _("{key} 要形如 name.slice，收到 {value!r}").format(key=key, value=value)
             )
         return s
-    if key in ("memory.high", "memory.max", "memory.slice-high", "memory.slice-max"):
+    if key in (
+        "memory.high",
+        "memory.max",
+        "memory.slice-high",
+        "memory.slice-max",
+        "memory.swap-max",
+    ):
         return "auto" if s.lower() == "auto" else validate_size(key, s)
     if key in ("keys.pick", "keys.sidebar", "keys.health"):
         if not re.match(r"^[a-z]$", s):
@@ -567,6 +612,8 @@ def validate(cfg: Config) -> None:
     _coerce("tmux.extended-keys-format", cfg.tmux_extended_keys_format)
     _coerce("tmux.pane-titles", cfg.tmux_pane_titles)
     _coerce("harness.commands", cfg.harness_commands)
+    _coerce("toolchain.mode", cfg.toolchain_mode)
+    _coerce("sys-tune.protect", cfg.sys_tune_protect)
     if cfg.keys_pick == cfg.keys_sidebar:
         raise ConfigError(
             _("keys.pick 和 keys.sidebar 不能相同（都是 {key!r}）").format(key=cfg.keys_pick)

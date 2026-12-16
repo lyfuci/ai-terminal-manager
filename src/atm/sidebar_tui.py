@@ -422,8 +422,16 @@ class _Sidebar(_Screen):
         notice = dispatch_mod.size_notice(entry)
         if notice:
             self._say(notice.splitlines()[0])
+        tc_env: tuple[tuple[str, str], ...] = ()
+        try:
+            from . import config as config_mod
+            from . import toolchain as toolchain_mod
+
+            tc_env = toolchain_mod.plan_for_config(config_mod.load(), memory=self._memory).env
+        except Exception:
+            tc_env = ()
         result = dispatch_mod.dispatch(
-            entry, DispatchTarget.window(), focus=False, memory=self._memory
+            entry, DispatchTarget.window(), focus=False, memory=self._memory, env=tc_env
         )
         assert result.pane_id is not None
         self._refresh_panes(force=True)

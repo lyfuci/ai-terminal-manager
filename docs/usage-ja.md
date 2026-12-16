@@ -175,7 +175,9 @@ tmux オプションの有効化は引き続き即時適用する。無効化は
 ```bash
 atm config                     # 対話エディタ：↑↓ でキー選択、Enter で編集/切替、s で保存、? でヘルプ；右パネルが選択中の項目を表示言語で説明（形式 / デフォルト / 環境変数 / 由来）（atm config --show は表示のみ）
 atm config memory.high 4G      # ソフト上限：任意のスロットリング。既定 auto = infinity（匿名ヒープでのコードページ退避によるディスクスラッシングを防止）
-atm config memory.swap-max 0   # swap 上限：既定 0 で swap 無効（SSD / swap.vhdx の IO 張り付きを防止）
+atm config memory.swap-max 0   # swap 上限：既定 0 で無効；auto にすると純メモリ zram0（ディスク swap 無し）時のみ圧縮枠を許可
+atm config toolchain.mode auto # ビルドツールチェーン動的最適化：auto（ハードウェア＋現在 MemAvailable/稼働セッション/PSI）/ conservative / off
+atm config sys-tune.protect "" # `atm sys-tune` の earlyoom 保護対象に追加するプロセス名/正規表現（カンマ区切り、空白不可）
 atm config keys.pick s         # ピッカーキー（大文字 = 現在のディレクトリのみ）；keys.sidebar、keys.health、keys.popup-width/-height も。保存で実行中の server に再割り当て
 atm config tmux.mouse true     # tmux 共通オプション：mouse / focus-events / history-limit / base-index / renumber-windows / pane-titles → ~/.tmux.conf に独立ブロック、即時適用。あなた自身の行が同じオプションを設定していれば、黙って負けるのではなく行番号付きで報告する
 atm config tmux.pane-titles top      # 各ペイン枠にリアルタイムの AI セッションタイトルを表示：off | top | bottom（旧 true/false 互換；tmux 3.6 では tmux/tmux#4715 回避のため bottom 推奨）
@@ -239,6 +241,28 @@ atm tune --pane %8 mem +4G   # 指定ペインのセッションを調整；-n /
 ```
 
 `high` を現在の `max` より上に引き上げると、早期 OOM を防ぐため `max` も自動で揃える（`--no-auto-max` で無効化）；`max` を現在の使用量より低く下げる変更は `--force` なしでは拒否する。
+
+## システム層のフリーズ対策（`atm sys-tune`）とビルド最適化（`atm env`）
+
+Linux / WSL2 で複数の AI セッションが重いビルド（`cargo` / `tsc` / `vite` / `mvn` / `gradle` / `uv`）を同時に走らせると、メモリ枯渇やディスク swap の張り付きが起きやすい。次の 2 コマンドで両層をカバーする：
+
+```bash
+# 1. ハードウェア＋現在負荷に応じたビルド環境変数（atm 起動・投入・復元時に自動注入；
+#    通常シェルでも ~/.bashrc を触らず 1 行で再利用可能）
+atm env --explain              # 現在の MemAvailable・稼働 AI セッション数・PSI と算出理由を表示
+eval "$(atm env)"              # NODE_OPTIONS / CARGO_BUILD_JOBS / RAYON_NUM_THREADS / UV_* / GOMAXPROCS / CMAKE_* / MAVEN_OPTS / GRADLE_OPTS を出力
+atm env --shell fish | source  # fish 構文；--mode conservative / off で一時上書き可
+
+# 2. 明示的なシステム層フリーズ対策（動的 zram0 + クロスバージョン earlyoom + sysctl）
+atm sys-tune --dry-run         # sudo 不要で計画パラメータと対象ファイルをプレビュー
+atm sys-tune                   # 確認後に sudo で適用（冪等；稼働中の zram0 は swapoff せず OOM を防止）
+atm sys-tune --status          # zram / earlyoom / PSI / WSL .wslconfig を読み取り専用で確認
+atm sys-tune --uninstall       # atm 管理ファイルを解除し元の /etc/default/earlyoom を復元
+```
+
+- **既存設定を壊さないマージ**：`NODE_OPTIONS` / `MAVEN_OPTS` / `GRADLE_OPTS` は既存フラグを維持しつつ不足分のみ追加し、明示設定済みの環境変数は常にユーザー側を優先する。PyTorch / OpenCV への影響を避けるため `OMP_NUM_THREADS` / `OPENBLAS_NUM_THREADS` は設定しない。
+- **動的 `earlyoom` 保護**：`earlyoom -h` を自動判定（v1.8+ は `--ignore`、v1.7 は `--avoid` へ自動フォールバック）し、基盤プロセスと全組み込み・カスタム（`harness.commands`）AI CLI を保護。追加対象は `atm config sys-tune.protect` または `--protect` で指定できる。
+- **zram 感知の `memory.swap-max`**：ディスク swap 無しの純メモリ `zram0` が有効な場合、`atm config memory.swap-max auto` で待機セッションの RAM 圧縮（ディスク IO ゼロ）を許可できる（ディスク swap がある環境では厳格に `0`）。
 
 ## ペインが固まったら：`atm health`
 
