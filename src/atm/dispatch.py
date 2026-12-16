@@ -181,6 +181,31 @@ def suggested_session_limits(total_bytes: int) -> tuple[str, str]:
     return "infinity", f"{hard}G"
 
 
+def resolve_session_swap_max(
+    raw: str, *, total_bytes: int | None = None, pure_zram: bool | None = None
+) -> str:
+    """单会话 MemorySwapMax：支持 zram 感知的 `auto`。
+
+    仅当系统处于「纯内存 zram0 且无任何磁盘 swap」状态时，`auto` 才按物理内存 10%（限 1G~4G）
+    放开压缩配额；只要存在磁盘 swap 或无 zram，`auto` 严格解析为 `0`（零磁盘 IO）。
+    """
+    s = raw.strip()
+    if s.lower() != "auto":
+        return s
+    if pure_zram is None:
+        from . import sys_tune
+
+        pure_zram = sys_tune.is_pure_zram_active()
+    if not pure_zram:
+        return "0"
+    total = total_bytes if total_bytes is not None else total_memory_bytes()
+    if not total:
+        return "1G"
+    gib = 1 << 30
+    quota = max(1, min(4, round(total * 0.10 / gib)))
+    return f"{quota}G"
+
+
 def resolve_session_limits(
     high: str, max_: str, *, total_bytes: int | None = None
 ) -> tuple[str, str]:
@@ -406,6 +431,7 @@ class ResumeCommand:
     cwd: str
     memory: MemoryLimit | None = None
     description: str = "atm session"
+    env: tuple[tuple[str, str], ...] = ()
 
     def shell_line(self) -> str:
         """拼成一行可以直接喂给 shell 的文本，所有部分都过 shlex.quote。
@@ -417,6 +443,9 @@ class ResumeCommand:
         parts: list[str] = []
         if self.memory is not None:
             parts.extend(self.memory.systemd_args(self.description))
+        if self.env:
+            parts.append("env")
+            parts.extend(f"{k}={v}" for k, v in self.env)
         parts.extend((self.program, *self.argv))
         command = " ".join(shlex.quote(part) for part in parts)
         return f"cd {shlex.quote(self.cwd)} && {command}"
@@ -440,7 +469,11 @@ class DispatchError(RuntimeError):
     pass
 
 
-def resume_command(entry: SessionEntry, memory: MemoryLimit | None = None) -> ResumeCommand:
+def resume_command(
+    entry: SessionEntry,
+    memory: MemoryLimit | None = None,
+    env: tuple[tuple[str, str], ...] = (),
+) -> ResumeCommand:
     """构造 resume 命令。纯函数，好测。"""
     spec = RESUME_PROGRAMS.get(entry.source)
     if spec is None:
@@ -453,6 +486,7 @@ def resume_command(entry: SessionEntry, memory: MemoryLimit | None = None) -> Re
         cwd=entry.cwd,
         memory=memory,
         description=f"atm: {label[:40]}",
+        env=env,
     )
 
 
@@ -514,9 +548,10 @@ def dispatch(
     force: bool = False,
     focus: bool = True,
     memory: MemoryLimit | None = None,
+    env: tuple[tuple[str, str], ...] = (),
 ) -> DispatchResult:
     """执行投递。返回具名结果，调用方决定怎么展示。"""
-    command = resume_command(entry, memory)
+    command = resume_command(entry, memory, env=env)
 
     # cwd 没了就别投 —— `cd` 失败会让整条命令静默中止，用户看不出原因。
     if cwd_missing(entry):

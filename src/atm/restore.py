@@ -383,12 +383,14 @@ def execute(
     floor: int | None = None,
     meminfo: Path = _MEMINFO,
     on_done: Callable[[int], None] | None = None,
+    env_factory: Callable[[], tuple[tuple[str, str], ...]] | None = None,
 ) -> list[str]:
     """按计划逐条投递。**串行**，一条失败不影响后面的。返回每条的结果说明。
 
     `floor` 是可用内存下限（字节）：每投一条之前看一眼 MemAvailable，掉到下限以下就停手，
     剩下的留给用户自己挑。开机恢复靠这条把「一次性全拉起来」压成「拉到内存吃紧为止」。
     `on_done` 每投完一条调一次（传已投条数），开机模式用它把进度写进状态文件。
+    `env_factory` 若提供，在每条投递前动态计算当下实时负载下的工具链环境变量。
     """
     notes: list[str] = []
     done = 0
@@ -408,6 +410,7 @@ def execute(
                 DispatchTarget.existing(item.pane_id),
                 focus=False,  # 别把光标抢走：恢复完用户还在原来那格
                 memory=memory,
+                env=env_factory() if env_factory is not None else (),
             )
         except DispatchError as exc:
             notes.append(

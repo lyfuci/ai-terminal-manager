@@ -13,6 +13,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import sys
 from collections.abc import Collection, Sequence
 from dataclasses import replace
@@ -254,6 +255,18 @@ def _cleanup_mod():
     from . import cleanup
 
     return cleanup
+
+
+def _toolchain_mod():
+    from . import toolchain
+
+    return toolchain
+
+
+def _sys_tune_mod():
+    from . import sys_tune
+
+    return sys_tune
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -582,6 +595,82 @@ def _build_parser() -> argparse.ArgumentParser:
     p_tune.add_argument("--json", action="store_true", help=_("机器可读输出"))
     p_tune.set_defaults(handler=_cmd_tune)
 
+    p_env = sub.add_parser(
+        "env",
+        help=_('按硬件规格与当前实时负载输出编译工具链环境变量：eval "$(atm env)"'),
+    )
+    p_env.add_argument(
+        "--shell",
+        choices=("bash", "zsh", "fish"),
+        default="bash",
+        help=_("目标 shell 语法（默认 bash）"),
+    )
+    p_env.add_argument(
+        "--mode",
+        choices=("auto", "conservative", "off"),
+        help=_("临时覆盖 toolchain.mode（默认沿用 atm config）"),
+    )
+    p_env.add_argument(
+        "--explain",
+        action="store_true",
+        help=_("以可读方式解释当前负载、有效预算与每个变量的取值理由"),
+    )
+    p_env.add_argument("--json", action="store_true", help=_("机器可读输出"))
+    p_env.set_defaults(handler=_cmd_env)
+
+    p_sys_tune = sub.add_parser(
+        "sys-tune",
+        help=_("一键配置系统层防卡死治理（自适应 zram0 + earlyoom + sysctl，支持预览与回滚）"),
+    )
+    p_sys_tune.add_argument(
+        "-n",
+        "--dry-run",
+        "--print",
+        dest="dry_run",
+        action="store_true",
+        help=_("只预览规划参数和将写入的文件，不动系统（无需 sudo）"),
+    )
+    p_sys_tune.add_argument(
+        "--status", action="store_true", help=_("只读查看当前 zram / earlyoom / sysctl / PSI 状态")
+    )
+    p_sys_tune.add_argument(
+        "--uninstall", action="store_true", help=_("回滚全部 atm sys-tune 托管的系统配置并还原备份")
+    )
+    p_sys_tune.add_argument(
+        "--stop-zram",
+        action="store_true",
+        help=_("配合 --uninstall：立即 swapoff 当前 zram0（默认保留到下次重启防冷页倒灌）"),
+    )
+    p_sys_tune.add_argument("-y", "--yes", action="store_true", help=_("跳过交互确认直接执行"))
+    p_sys_tune.add_argument("--json", action="store_true", help=_("机器可读输出"))
+    p_sys_tune.add_argument(
+        "--zram-gib", type=int, help=_("显式指定 zram0 逻辑容量（GiB，默认按 MemTotal 自动缩放）")
+    )
+    p_sys_tune.add_argument(
+        "--zram-alg",
+        default="auto",
+        help=_("指定 zram 压缩算法（默认 auto：zstd > lz4 > lzo-rle）"),
+    )
+    p_sys_tune.add_argument(
+        "--keep-disk-swap",
+        action="store_true",
+        help=_("保留现有磁盘 swap 不自动关闭（并自动降级 swappiness 与 earlyoom 参数）"),
+    )
+    p_sys_tune.add_argument(
+        "--protect",
+        action="append",
+        default=[],
+        help=_("额外加入 earlyoom 保护名单的进程名/正则（逗号分隔，可重复指定）"),
+    )
+    p_sys_tune.add_argument("--no-zram", action="store_true", help=_("跳过 zram0 压缩内存配置"))
+    p_sys_tune.add_argument(
+        "--no-earlyoom", action="store_true", help=_("跳过 earlyoom 安装与配置")
+    )
+    p_sys_tune.add_argument("--no-sysctl", action="store_true", help=_("跳过 sysctl 内存调优"))
+    p_sys_tune.add_argument("--config-file", type=Path, help=argparse.SUPPRESS)
+    p_sys_tune.add_argument("--as-root", action="store_true", help=argparse.SUPPRESS)
+    p_sys_tune.set_defaults(handler=_cmd_sys_tune)
+
     p_doctor = sub.add_parser("doctor", help=_("体检：数据源在不在、tmux 通不通"))
     p_doctor.add_argument("--json", action="store_true", help=_("机器可读输出"))
     p_doctor.set_defaults(handler=_cmd_doctor)
@@ -832,9 +921,14 @@ def _cmd_restore(args: argparse.Namespace) -> int:
         print(_("已取消。"))
         return EXIT_CANCELLED
 
-    memory = None if args.no_mem_limit else _config_mod().load().memory_limit()
+    cfg_restore = _config_mod().load()
+    memory = None if args.no_mem_limit else cfg_restore.memory_limit()
     print()
-    for note in restore.execute(tuple(ready), memory=memory):
+    for note in restore.execute(
+        tuple(ready),
+        memory=memory,
+        env_factory=lambda: _toolchain_env(cfg_restore, memory=memory),
+    ):
         print(note)
     return EXIT_OK
 
@@ -875,12 +969,14 @@ def _cmd_restore_boot(restore) -> int:
         done=0,
     )
     restore.write_attempt(attempt)
+    boot_mem = cfg.memory_limit()
     lines = [_("开机恢复：{n} 条。").format(n=len(ready)), *plan]
     lines += restore.execute(
         ready,
-        memory=cfg.memory_limit(),
+        memory=boot_mem,
         floor=_config_mod().size_to_bytes(cfg.restore_min_available),
         on_done=lambda done: restore.write_attempt(replace(attempt, done=done)),
+        env_factory=lambda: _toolchain_env(cfg, memory=boot_mem),
     )
     # 中途因为内存下限停手时，done 会小于 planned；补一笔收尾，
     # 免得下一次开机把「我主动停的」当成「被杀了」。
@@ -1622,6 +1718,10 @@ def _doctor_report() -> dict:
         n = sum(1 for e in result.entries if e.source is source)
         per_source[source.value] = n
 
+    sys_snap = _sys_tune_mod().probe_host()
+    tc_cfg = cfg_loaded if cfg_loaded is not None else config.Config()
+    tc_plan = _toolchain_mod().plan_for_config(tc_cfg)
+
     return {
         "version": __import__("atm").__version__,
         "sources": sources,
@@ -1630,6 +1730,8 @@ def _doctor_report() -> dict:
         "tmux": tmux_info,
         "persistence": persist,
         "memory": memory,
+        "system": sys_snap.to_json(),
+        "toolchain": tc_plan.to_json(),
         "configError": config_error,
         "indexDescribe": stats.describe(),
         "index": {
@@ -1720,6 +1822,9 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
 
     print(_("\n== 内存闸门 =="))
     guard_ok = _report_guard()
+
+    print(_("\n== 系统防卡死（zram / earlyoom / 工具链）=="))
+    _report_system_and_toolchain(report["system"], report["toolchain"])
 
     print(_("\n== 格子健康 =="))
     _report_health(days=1.0, top=3)
@@ -2244,6 +2349,15 @@ def _cmd_install(args: argparse.Namespace) -> int:
     if compat_findings:
         print()
         _print_install_compat_warnings(compat_findings)
+    if sys.platform.startswith("linux"):
+        st_sys = _sys_tune_mod()
+        if not st_sys.is_pure_zram_active() or shutil.which("earlyoom") is None:
+            print(
+                _(
+                    "\n提示：运行 `atm sys-tune --dry-run` 可预览并一键配置 "
+                    "zram0 + earlyoom + sysctl 防卡死治理。"
+                )
+            )
     return EXIT_OK if format_confirmed else EXIT_ERROR
 
 
@@ -2607,12 +2721,25 @@ def _cmd_launch(args: argparse.Namespace) -> int:
     except config.ConfigError as exc:
         print(f"atm: {exc}", file=sys.stderr)
         return EXIT_ERROR
+    limit = cfg.memory_limit()
     argv = config.launch_argv(found, list(args.args), cfg)
     if argv[0] != found and config.resolve_program(argv[0]) is None:
         # systemd-run 不在 PATH 上（非 systemd 环境）：退回裸跑，但要说一声，别让人以为限了。
         print(_("atm: 找不到 {v0}，本次不套内存闸门").format(v0=argv[0]), file=sys.stderr)
         argv = [found, *args.args]
-    os.execvp(argv[0], argv)
+    env_pairs = _toolchain_env(cfg, memory=limit)
+    prev_env = {k: os.environ.get(k) for k, _ in env_pairs}
+    try:
+        for k, v in env_pairs:
+            os.environ[k] = v
+        os.execvp(argv[0], argv)
+    finally:
+        # 真实 execvp 成功后不会回到这里；测试中 monkeypatch execvp 时还原环境防止串扰。
+        for k, old in prev_env.items():
+            if old is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = old
     return EXIT_ERROR  # execvp 成功不会回来
 
 
@@ -2716,12 +2843,18 @@ def _report_guard() -> bool:
         print(_("  已关闭（memory.enabled=false）"))
         return True
     high, max_ = dispatch_mod.resolve_session_limits(cfg.memory_high, cfg.memory_max)
+    swap_resolved = dispatch_mod.resolve_session_swap_max(cfg.memory_swap_max)
+    swap_label = (
+        f"{swap_resolved} (auto)"
+        if cfg.memory_swap_max.strip().lower() == "auto"
+        else swap_resolved
+    )
     auto = _("auto，按物理内存算；") if "auto" in (cfg.memory_high, cfg.memory_max) else ""
     print(
         _(
             "  单会话: MemoryHigh={high} MemoryMax={max_} MemorySwapMax={swap_max}"
             "（{auto}atm claude / 投递时套）"
-        ).format(high=high, max_=max_, swap_max=cfg.memory_swap_max, auto=auto)
+        ).format(high=high, max_=max_, swap_max=swap_label, auto=auto)
     )
     st = guard.status(cfg.memory_slice)
     exp_high, exp_max = guard.resolve_totals(cfg)
@@ -2754,7 +2887,7 @@ def _report_guard() -> bool:
                 "会建一个无限制的同名 slice，总量闸门形同虚设。跑 atm install 补上"
             ).format(st_name=st.name)
         )
-    no_swap = dispatch_mod.swap_total_bytes() == 0 or dispatch_mod.is_zero_size(cfg.memory_swap_max)
+    no_swap = dispatch_mod.swap_total_bytes() == 0 or dispatch_mod.is_zero_size(swap_resolved)
     finite_high = high.lower() != "infinity" or (
         st.exists and st.high is not None and st.high.lower() != "infinity"
     )
@@ -3097,6 +3230,302 @@ def _memory_limit(args: argparse.Namespace) -> dispatch_mod.MemoryLimit | None:
     )
 
 
+def _toolchain_env(
+    cfg=None, *, memory: dispatch_mod.MemoryLimit | None = None
+) -> tuple[tuple[str, str], ...]:
+    """按配置与当下实时系统负载计算要注入的工具链环境变量（出错绝不阻塞启动）。"""
+    config = _config_mod()
+    if cfg is None:
+        try:
+            cfg = config.load()
+        except config.ConfigError:
+            return ()
+    try:
+        return _toolchain_mod().plan_for_config(cfg, memory=memory).env
+    except (ValueError, OSError):
+        return ()
+
+
+def _cmd_env(args: argparse.Namespace) -> int:
+    config = _config_mod()
+    try:
+        cfg = config.load()
+    except config.ConfigError as exc:
+        print(f"atm: {exc}", file=sys.stderr)
+        return EXIT_ERROR
+    tc = _toolchain_mod()
+    plan = tc.plan_for_config(cfg, mode_override=args.mode)
+    if args.json:
+        print(json.dumps(plan.to_json(), ensure_ascii=False, indent=2))
+        return EXIT_OK
+    if args.explain:
+        print(tc.format_explain(plan))
+        return EXIT_OK
+    rendered = tc.render_shell(plan, shell=args.shell)
+    if rendered:
+        print(rendered)
+    return EXIT_OK
+
+
+def _reexec_sys_tune_as_root(args: argparse.Namespace, cfg_path: Path) -> int:
+    import subprocess
+
+    sudo_bin = shutil.which("sudo")
+    if sudo_bin is None:
+        print(_("atm: 需要 root 权限执行系统配置，但找不到 sudo，请以 root 重跑"), file=sys.stderr)
+        return EXIT_ERROR
+    cmd = [
+        sudo_bin,
+        sys.executable,
+        "-m",
+        "atm",
+        "sys-tune",
+        "--yes",
+        "--as-root",
+        "--config-file",
+        str(cfg_path),
+    ]
+    if args.uninstall:
+        cmd.append("--uninstall")
+        if args.stop_zram:
+            cmd.append("--stop-zram")
+    else:
+        if args.zram_gib is not None:
+            cmd.extend(["--zram-gib", str(args.zram_gib)])
+        if args.zram_alg and args.zram_alg != "auto":
+            cmd.extend(["--zram-alg", args.zram_alg])
+        if args.keep_disk_swap:
+            cmd.append("--keep-disk-swap")
+        for p in args.protect or ():
+            cmd.extend(["--protect", p])
+        if args.no_zram:
+            cmd.append("--no-zram")
+        if args.no_earlyoom:
+            cmd.append("--no-earlyoom")
+        if args.no_sysctl:
+            cmd.append("--no-sysctl")
+    if args.json:
+        cmd.append("--json")
+    res = subprocess.run(cmd, check=False)
+    return res.returncode
+
+
+def _report_system_and_toolchain(sys_info: dict, tc_info: dict) -> None:
+    swaps = sys_info.get("swaps") or []
+    zram_devs = [s for s in swaps if s.get("isZram")]
+    disk_devs = [s for s in swaps if not s.get("isZram")]
+    if zram_devs and not disk_devs:
+        z_gib = sum(s["sizeKib"] for s in zram_devs) / (1024 * 1024)
+        print(_("  zram / swap: zram0 {gib:.1f} GiB（纯内存压缩，无磁盘 swap）").format(gib=z_gib))
+    elif disk_devs:
+        names = ", ".join(s["path"] for s in disk_devs)
+        print(
+            _(
+                "  zram / swap: ⚠ 检测到磁盘 swap（{names}）"
+                "—— 建议设为纯内存 zram0（`atm sys-tune`）"
+            ).format(names=names)
+        )
+    else:
+        print(_("  zram / swap: 未启用 zram0（运行 `atm sys-tune --dry-run` 查看防卡死治理方案）"))
+
+    eo = sys_info.get("earlyoom") or {}
+    if eo.get("installed"):
+        state = _("运行中") if eo.get("active") else _("未运行")
+        ver = eo.get("version") or "earlyoom"
+        flag = "--ignore" if eo.get("supportsIgnore") else "--avoid"
+        print(
+            _("  earlyoom: {state}（{ver}，支持 {flag}）").format(state=state, ver=ver, flag=flag)
+        )
+    else:
+        print(_("  earlyoom: 未安装（运行 `atm sys-tune` 可自动安装并配置 AI 会话保护）"))
+
+    m_psi = sys_info.get("memoryPsi")
+    i_psi = sys_info.get("ioPsi")
+    if m_psi or i_psi:
+        m10 = m_psi["someAvg10"] if m_psi else 0.0
+        i10 = i_psi["someAvg10"] if i_psi else 0.0
+        warn = _("  ⚠ 压力偏高") if (m10 >= 10.0 or i10 >= 10.0) else ""
+        print(
+            _("  全局 PSI (avg10): memory={m10:.1f}%  io={i10:.1f}%{warn}").format(
+                m10=m10, i10=i10, warn=warn
+            )
+        )
+
+    root_pct = sys_info.get("rootDiskUsedPct")
+    if root_pct is not None and root_pct >= 85:
+        print(_("  ⚠ 根分区已用 {pct}%，注意清理镜像/模型缓存").format(pct=root_pct))
+
+    wslcfg = sys_info.get("wslconfig")
+    if wslcfg and wslcfg.get("swap") not in (None, "0"):
+        print(
+            _(
+                "  ⚠ Windows .wslconfig 当前 swap={val}，建议改为 swap=0 后择机 wsl --shutdown"
+            ).format(val=wslcfg["swap"])
+        )
+
+    mode = tc_info.get("mode", "auto")
+    if mode == "off":
+        print(_("  编译工具链优化: 关（toolchain.mode=off）"))
+    else:
+        env_map = tc_info.get("env") or {}
+        jobs = tc_info.get("parallelJobs", 0)
+        budget = tc_info.get("effectiveBudgetMib", 0)
+        node_v = env_map.get("NODE_OPTIONS", "")
+        mvn_v = env_map.get("MAVEN_OPTS", "")
+        print(
+            _(
+                "  编译工具链优化（{mode}）: 实时预算 {budget} MiB / 并行 {jobs} 作业（{summary}）"
+            ).format(
+                mode=mode,
+                budget=budget,
+                jobs=jobs,
+                summary=" ".join(p for p in (node_v, mvn_v) if p) or _("沿用环境覆盖"),
+            )
+        )
+        print(_('  → 完整参数与理由：`atm env --explain`；普通终端复用：`eval "$(atm env)"`'))
+
+
+def _cmd_sys_tune(args: argparse.Namespace) -> int:
+    config = _config_mod()
+    st = _sys_tune_mod()
+    cfg_path = args.config_file or config.config_path()
+    try:
+        cfg = config.load(cfg_path)
+    except config.ConfigError as exc:
+        print(f"atm: {exc}", file=sys.stderr)
+        return EXIT_ERROR
+
+    if args.status:
+        snap = st.probe_host()
+        if args.json:
+            print(json.dumps(snap.to_json(), ensure_ascii=False, indent=2))
+            return EXIT_OK
+        print(_("== 系统防卡死状态 =="))
+        tc_plan = _toolchain_mod().plan_for_config(cfg)
+        _report_system_and_toolchain(snap.to_json(), tc_plan.to_json())
+        return EXIT_OK
+
+    if args.uninstall:
+        managed = [
+            Path("/") / rel
+            for rel in (
+                st.REL_ZRAM_SERVICE,
+                st.REL_ZRAM_SCRIPT,
+                st.REL_ZRAM_ENV,
+                st.REL_SYSCTL_CONF,
+                st.REL_EARLYOOM_ENV,
+            )
+            if (Path("/") / rel).exists() and st.is_managed_file(Path("/") / rel)
+        ]
+        orig_earlyoom = Path("/") / st.REL_EARLYOOM_ORIG
+        if args.dry_run:
+            if args.json:
+                print(
+                    json.dumps(
+                        {
+                            "dryRun": True,
+                            "uninstall": True,
+                            "wouldRemove": [str(p) for p in managed],
+                            "wouldRestore": [str(Path("/") / st.REL_EARLYOOM_ENV)]
+                            if orig_earlyoom.exists()
+                            else [],
+                        },
+                        ensure_ascii=False,
+                        indent=2,
+                    )
+                )
+                return EXIT_OK
+            if not managed and not orig_earlyoom.exists():
+                print(_("未发现任何 atm sys-tune 托管的系统文件，无需回滚。"))
+                return EXIT_OK
+            print(_("将回滚以下 atm sys-tune 托管文件:"))
+            for p in managed:
+                print(f"  - {p}")
+            if orig_earlyoom.exists():
+                print(
+                    _("将恢复原配置: {src} → {dst}").format(
+                        src=orig_earlyoom, dst=Path("/") / st.REL_EARLYOOM_ENV
+                    )
+                )
+            return EXIT_OK
+
+        if not args.yes:
+            if not managed and not orig_earlyoom.exists():
+                print(_("未发现任何 atm sys-tune 托管的系统文件，无需回滚。"))
+                return EXIT_OK
+            print(_("将卸载 atm sys-tune 写入的系统防卡死配置（用户手写文件不动）。"))
+            if not _confirm(_("继续吗？")):
+                print(_("已取消。"))
+                return EXIT_CANCELLED
+
+        if os.geteuid() != 0 and not args.as_root:
+            return _reexec_sys_tune_as_root(args, cfg_path)
+
+        un = st.uninstall_sys_tune(stop_zram=args.stop_zram)
+        if args.json:
+            print(json.dumps(un.to_json(), ensure_ascii=False, indent=2))
+            return EXIT_OK if un.ok else EXIT_ERROR
+        for note in un.notes:
+            print(note)
+        for p in un.removed_files:
+            print(_("已移除 {p}").format(p=p))
+        for p in un.restored_files:
+            print(_("已恢复 {p}").format(p=p))
+        if not un.removed_files and not un.restored_files:
+            print(_("未发现任何 atm sys-tune 托管的系统文件，无需回滚。"))
+        return EXIT_OK if un.ok else EXIT_ERROR
+
+    snap = st.probe_host()
+    try:
+        plan = st.build_plan(
+            snap,
+            cfg,
+            enable_zram=not args.no_zram,
+            enable_earlyoom=not args.no_earlyoom,
+            enable_sysctl=not args.no_sysctl,
+            zram_gib=args.zram_gib,
+            zram_alg=args.zram_alg,
+            disable_disk_swap=not args.keep_disk_swap,
+            extra_protect=args.protect or (),
+        )
+    except ValueError as exc:
+        print(f"atm: {exc}", file=sys.stderr)
+        return EXIT_ERROR
+
+    if args.dry_run:
+        if args.json:
+            print(json.dumps({"dryRun": True, **plan.to_json()}, ensure_ascii=False, indent=2))
+            return EXIT_OK
+        print(st.format_plan(plan))
+        return EXIT_OK
+
+    if not args.as_root:
+        print(st.format_plan(plan))
+        if not args.yes and not _confirm(_("\n以上操作需要 root 权限（sudo），继续吗？")):
+            print(_("已取消，未改动任何系统文件。"))
+            return EXIT_CANCELLED
+
+    if os.geteuid() != 0 and not args.as_root:
+        return _reexec_sys_tune_as_root(args, cfg_path)
+
+    res = st.apply_plan(plan)
+    if args.json:
+        print(json.dumps(res.to_json(), ensure_ascii=False, indent=2))
+        return EXIT_OK if res.ok else EXIT_ERROR
+    for note in res.notes:
+        print(note)
+    for err in res.errors:
+        print(f"atm: {err}", file=sys.stderr)
+    if res.ok and cfg.memory_swap_max.strip() == "0" and st.is_pure_zram_active():
+        print(
+            _(
+                "\n提示：已启用纯内存 zram0，可按需运行 `atm config memory.swap-max auto` "
+                "允许闲置旧会话冷页进纯内存压缩（零磁盘 IO）。"
+            )
+        )
+    return EXIT_OK if res.ok else EXIT_ERROR
+
+
 def _do_dispatch(
     entry: SessionEntry,
     target: DispatchTarget,
@@ -3107,7 +3536,9 @@ def _do_dispatch(
     notice = dispatch_mod.size_notice(entry)
     if notice:
         print(notice, file=sys.stderr)
-    result = dispatch_mod.dispatch(entry, target, force=force, memory=memory)
+    result = dispatch_mod.dispatch(
+        entry, target, force=force, memory=memory, env=_toolchain_env(memory=memory)
+    )
     if target.kind is TargetKind.PRINT:
         print(result.command.shell_line())
     else:

@@ -83,6 +83,8 @@ _atm() {{
     fi
     case "$prev" in
         --source) COMPREPLY=( $(compgen -W "{" ".join(sources)}" -- "$cur") ); return 0 ;;
+        --shell) COMPREPLY=( $(compgen -W "bash zsh fish" -- "$cur") ); return 0 ;;
+        --mode) COMPREPLY=( $(compgen -W "auto conservative off" -- "$cur") ); return 0 ;;
     esac
     if [[ "$cmd" == config && $COMP_CWORD -eq 2 ]]; then
         COMPREPLY=( $(compgen -W "{" ".join(config_keys)} --unset --reset --path --json" \\
@@ -133,6 +135,14 @@ _atm() {{
         _values 'source' {" ".join(sources)}
         return
     fi
+    if [[ "$words[CURRENT-1]" == --shell ]]; then
+        _values 'shell' bash zsh fish
+        return
+    fi
+    if [[ "$words[CURRENT-1]" == --mode ]]; then
+        _values 'mode' auto conservative off
+        return
+    fi
     case "$words[2]" in
 {cases}
     esac
@@ -161,6 +171,12 @@ def _fish(top, specs, config_keys, sources) -> str:
     lines.append(
         "complete -c atm -n '__fish_seen_subcommand_from list pick cleanup delete rm' -l source -x "
         f"-a '{' '.join(sources)}'"
+    )
+    lines.append(
+        "complete -c atm -n '__fish_seen_subcommand_from env' -l shell -x -a 'bash zsh fish'"
+    )
+    lines.append(
+        "complete -c atm -n '__fish_seen_subcommand_from env' -l mode -x -a 'auto conservative off'"
     )
     return "\n".join(lines) + "\n"
 

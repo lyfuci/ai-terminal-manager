@@ -105,9 +105,8 @@ atm install     # ~/.tmux.conf にキーバインドを書き + resurrect/contin
 設定編集で環境変数の上書きを保存せず、リセット時もインストール済み設定を同期する。`atm install --conf PATH` は `keys.conf-path` を保存し、以後の編集とアンインストールに使う。キー変更は新キーの割り当て後に旧キーを解除する。tmux オプションの無効化は実行中の値を維持し、新 server に反映する。合計 slice はユーザー manager のみ対応し、再読み込みの失敗は明示する。詳しくは[設定の変更](https://github.com/lyfuci/ai-terminal-manager/blob/main/docs/usage-ja.md#設定の変更)。
 
 `atm claude` / `atm codex` / `atm pi` / `atm gemini` / `atm opencode` / `atm agy` / `atm grok` / `atm mcode` / `atm kimi` / `atm omp` / `atm copilot` / `atm codebuddy` で起動すれば、セッションは cgroup のメモリゲート内で動く（他の AI CLI も `atm config harness.commands cursor-agent,aider` で追加でき、`atm <コマンド>` とサイドバー認識に対応する）。ゲートは既定で有効、
-値はマシンに応じて算出（`memory.high` / `memory.max` は既定 `auto`：Max = 物理メモリの 35%・下限 4G、High = Max の 80%）——
-通常作業のセッションはスロットリングされず、暴走したものだけが抑えられる。素の `claude` は制限なしのまま——プレフィックスが選択。
-**実際にスロットリングされている**セッションは `atm doctor` が報告し、サイドバーは詰まったペイン（回収 / IO / CPU / D 状態）に `⚠` を付ける。
+値はマシンに応じて算出（`memory.high` は既定 `infinity` でコードページ退避によるディスクスラッシングを防ぎ、`memory.max` = 物理メモリの 35%・下限 4G、`memory.swap-max` = `0` または純メモリ zram 感知の `auto`）しつつ、起動・投入時にはハードウェア仕様と現在の `MemAvailable` / 稼働セッション数 / PSI に応じてビルドツールチェーン環境変数（`NODE_OPTIONS` / `CARGO_BUILD_JOBS` / `RAYON_NUM_THREADS` / `UV_CONCURRENT_*` / `GOMAXPROCS` / `CMAKE_BUILD_PARALLEL_LEVEL` / `MAVEN_OPTS` / `GRADLE_OPTS`）も自動注入する（`atm env --explain` で内訳確認、`eval "$(atm env)"` で通常シェルでも再利用、`atm config toolchain.mode off` で無効化）。素の `claude` は制限なしのまま——プレフィックスが選択。Linux / WSL2 では明示コマンド `atm sys-tune`（`--dry-run` / `--status` / `--uninstall` 対応）で動的 `zram0`・クロスバージョン `earlyoom`（基盤と全 AI CLI を自動保護）・`sysctl` フリーズ対策を一括設定できる。
+**実際にスロットリングされている**セッションや zram / earlyoom / PSI / ツールチェーン予算は `atm doctor` が報告し、サイドバーは詰まったペイン（回収 / IO / CPU / D 状態）に `⚠` を付ける。
 `atm config tmux.pane-titles top`（または `bottom` / `off`、従来の `true`/`false` とも互換）を設定すると各ペイン枠にリアルタイムの AI セッションタイトルを表示する（`agy` の `/rename` / `/resume` タイトルを同期しつつ、Claude / Pi のネイティブタイトルはそのまま維持）。`atm doctor`・`atm config`・`atm install` は稼働中の tmux server バージョンに対する互換性チェックも行う（tmux 3.6 で `pane-border-status top` が `tmux/tmux#4715` を踏む場合は `bottom` を案内）。詳細は [docs/usage-ja.md](docs/usage-ja.md)。
 
 tmux が入っていなければ `atm install` がパッケージマネージャに応じたインストールコマンドを表示する。sudo は代わりに実行しない。

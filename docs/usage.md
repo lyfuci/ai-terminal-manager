@@ -179,7 +179,9 @@ Enabling tmux options still applies them live. Disabling an option removes atm's
 ```bash
 atm config                     # interactive editor: ↑↓ pick a key, Enter edit/toggle, s save, ? help; a right-hand panel explains the selected key (format, default, env var, source) in the UI language (atm config --show for plain text)
 atm config memory.high 4G      # soft cap: optional throttle; default auto = infinity (avoids code-page disk thrashing on anonymous heaps)
-atm config memory.swap-max 0   # swap cap: default 0 disables swap to prevent SSD/swap.vhdx IO thrashing
+atm config memory.swap-max 0   # swap cap: default 0 disables swap; set `auto` to allow in-RAM compression only when pure zram0 is active without disk swap
+atm config toolchain.mode auto # adaptive build toolchain limits: auto (hardware + live MemAvailable/active scopes/PSI) / conservative / off
+atm config sys-tune.protect "" # extra process names/regexes protected by `atm sys-tune` earlyoom (comma-separated, no spaces)
 atm config keys.pick s         # picker key (uppercase = current dir only); keys.sidebar, keys.health, keys.popup-width/-height too. Saving rebinds the running server
 atm config tmux.mouse true     # common tmux options: mouse / focus-events / history-limit / base-index / renumber-windows / pane-titles → own block in ~/.tmux.conf, applied live. If your own lines set the same option, atm names them with line numbers instead of silently losing to them
 atm config tmux.pane-titles top      # show live AI session titles on each pane border: off | top | bottom (legacy true/false compatible; use bottom on tmux 3.6 to avoid tmux/tmux#4715 horizontal border drag bug)
@@ -247,6 +249,28 @@ atm tune --pane %8 mem +4G   # tune a specific tmux pane; -n / --dry-run to prev
 ```
 
 Raising `high` above `max` automatically lifts `max` to match so it doesn't OOM early (`--no-auto-max` disables this); lowering `max` below current memory usage is refused unless `--force` is given.
+
+## System anti-thrash (`atm sys-tune`) and adaptive build toolchains (`atm env`)
+
+On Linux / WSL2, running multiple AI sessions that spawn heavy compilers (`cargo`, `tsc`, `vite`, `mvn`, `gradle`, `uv`) can exhaust RAM or thrash disk swap. Two complementary commands address both layers:
+
+```bash
+# 1. Live-load adaptive toolchain env vars (injected automatically on atm launch/dispatch/restore;
+#    reuse in any ordinary shell without modifying ~/.bashrc)
+atm env --explain              # show live MemAvailable, active AI scopes, PSI, and computed limits
+eval "$(atm env)"              # export NODE_OPTIONS, CARGO_BUILD_JOBS, RAYON_NUM_THREADS, UV_*, GOMAXPROCS, CMAKE_*, MAVEN_OPTS, GRADLE_OPTS
+atm env --shell fish | source  # fish syntax; --mode conservative / off to override temporarily
+
+# 2. Explicit opt-in system anti-thrash setup (adaptive zram0 + cross-version earlyoom + sysctl)
+atm sys-tune --dry-run         # preview parameters & managed files without touching the system (no sudo)
+atm sys-tune                   # ask once, then install/apply via sudo (idempotent; skips swapoff if zram0 is active)
+atm sys-tune --status          # read-only zram / earlyoom / PSI / WSL .wslconfig check
+atm sys-tune --uninstall       # remove atm-managed files and restore original /etc/default/earlyoom
+```
+
+- **Non-destructive env merging**: `NODE_OPTIONS` / `MAVEN_OPTS` / `GRADLE_OPTS` append missing flags while keeping your existing flags; any variable you already explicitly set wins. `OMP_NUM_THREADS` / `OPENBLAS_NUM_THREADS` are intentionally left unset so PyTorch / OpenCV are never throttled.
+- **Dynamic `earlyoom` protection**: automatically probes `earlyoom -h` (`--ignore` on v1.8+, `--avoid` fallback on v1.7), protects core services plus all built-in and custom (`harness.commands`) AI CLIs, and supports extra entries via `atm config sys-tune.protect <names>` or `--protect`.
+- **zram-aware `memory.swap-max`**: once pure-RAM `zram0` is active without disk swap, you can optionally set `atm config memory.swap-max auto` to allow idle sessions to compress in RAM with zero disk IO (falls back strictly to `0` whenever disk swap is present).
 
 ## When a pane freezes: `atm health`
 
