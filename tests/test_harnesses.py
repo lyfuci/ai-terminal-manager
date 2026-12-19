@@ -248,6 +248,7 @@ def test_root_env_without_adapter_default_root_consistent_across_index_and_docto
         (Source.COPILOT, "/home/user/.copilot/session-state/cp-1/events.jsonl"),
         (Source.COPILOT, "/custom/session-state/cp-2/events.jsonl"),
         (Source.CODEBUDDY, "/home/user/.codebuddy/projects/proj/cb-1.jsonl"),
+        (Source.ROVO, "/home/user/.rovo/sessions/uuid/session_context.json"),
     ],
 )
 def test_cached_source_attribution_for_every_source_and_agy_precedence(
@@ -308,7 +309,8 @@ def test_dispatch_initial_pane_title_follows_harness_spec(monkeypatch: pytest.Mo
 
 def test_restore_short_and_extra_flags_match_registry() -> None:
     for spec in harnesses.HARNESSES:
-        flags = [spec.resume_argv[1]]
+        prefix = " ".join(spec.resume_argv[:-1])
+        flags = [spec.resume_argv[-1]]
         if spec.short_resume_flag:
             flags.append(spec.short_resume_flag)
         flags.extend(spec.extra_resume_flags)
@@ -325,12 +327,24 @@ def test_restore_short_and_extra_flags_match_registry() -> None:
                     ":/tmp",
                     "1",
                     spec.program,
-                    f":{spec.program} {flag} sess-42",
+                    f":{prefix} {flag} sess-42",
                 ]
             )
             (saved,) = restore.parse_save(line)
             assert saved.source is spec.source
             assert saved.session_id == "sess-42"
+
+
+def test_rovo_resume_round_trip_requires_run_subcommand() -> None:
+    cmd = dispatch.resume_command(_make_entry(Source.ROVO))
+    assert cmd.shell_line() == "cd /tmp && rovo run --restore id-1234"
+    expected = (Source.ROVO, "id-1234", "id-1234")
+    assert titles.parse_resume_argv([cmd.program, *cmd.argv]) == expected
+    assert titles.parse_resume_argv(["/opt/bin/rovo", "run", "--resume=id-1234"]) == expected
+    assert titles.parse_resume_argv(["rovo", "run", "--restore"]) is None
+    assert titles.parse_resume_argv(["rovo", "run", "--", "--restore", "x"]) is None
+    assert titles.parse_resume_argv(["rovo", "config", "--restore", "x"]) is None
+    assert titles.parse_resume_argv(["rovo", "run", "prompt"]) is None
 
 
 def test_restore_latest_raw_name_follows_supports_rename_rescan(tmp_path: Path) -> None:

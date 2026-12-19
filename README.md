@@ -32,9 +32,9 @@ Two things you get for free along the way:
 
 ## What it is — and isn't
 
-**It is** a tmux session manager for AI CLIs (Claude Code / Codex / Pi / Gemini CLI / opencode / Antigravity CLI / Grok Build / MiniMax Code / Kimi Code / Oh My Pi / Copilot CLI / CodeBuddy CLI). Three things:
+**It is** a tmux session manager for AI CLIs (Claude Code / Codex / Pi / Gemini CLI / opencode / Antigravity CLI / Grok Build / MiniMax Code / Kimi Code / Oh My Pi / Copilot CLI / CodeBuddy CLI / Rovo CLI). Three things:
 
-1. merge the session history of all twelve CLIs into **one list**, fuzzy-search it, and **drop a session into the
+1. merge the session history of all thirteen CLIs into **one list**, fuzzy-search it, and **drop a session into the
    tmux pane you choose** to `--resume` there;
 2. a collapsible **persistent left sidebar** listing the panes that are currently running; select one and it
    `swap-pane`s into the main pane, process untouched;
@@ -60,7 +60,7 @@ layouts (tmux is a binary split tree).
 
 - Linux or WSL2 with **tmux ≥ 3.2** (`display-popup` appeared in 3.2; developed against 3.6, tested on 3.4)
 - **Python ≥ 3.11**, zero runtime dependencies
-- at least one of Claude Code / Codex / Pi / Gemini CLI / opencode / Antigravity CLI (`agy`) / Grok Build (`grok`) / MiniMax Code (`mcode`) / Kimi Code (`kimi`) / Oh My Pi (`omp`) / GitHub Copilot CLI (`copilot`) / CodeBuddy CLI (`codebuddy`) installed (atm only reads what they write under `~/.claude/projects/`, `~/.codex/sessions/`, `~/.pi/agent/sessions/`, `~/.gemini/tmp/*/chats/`, `~/.local/share/opencode/opencode.db`, `~/.gemini/antigravity-cli/conversation_summaries.db`, `~/.grok/`, `~/.minimax/v2/sqlite/runtime-state.sqlite`, `~/.kimi-code/sessions/`, `~/.omp/agent/sessions/`, `~/.copilot/session-state/`, `~/.codebuddy/projects/`)
+- at least one of Claude Code / Codex / Pi / Gemini CLI / opencode / Antigravity CLI (`agy`) / Grok Build (`grok`) / MiniMax Code (`mcode`) / Kimi Code (`kimi`) / Oh My Pi (`omp`) / GitHub Copilot CLI (`copilot`) / CodeBuddy CLI (`codebuddy`) / Rovo CLI (`rovo`) installed (atm only reads what they write under `~/.claude/projects/`, `~/.codex/sessions/`, `~/.pi/agent/sessions/`, `~/.gemini/tmp/*/chats/`, `~/.local/share/opencode/opencode.db`, `~/.gemini/antigravity-cli/conversation_summaries.db`, `~/.grok/`, `~/.minimax/v2/sqlite/runtime-state.sqlite`, `~/.kimi-code/sessions/`, `~/.omp/agent/sessions/`, `~/.copilot/session-state/`, `~/.codebuddy/projects/`, `~/.rovo/sessions/`)
 
 ### Installation
 
@@ -118,7 +118,7 @@ See [keyboard configuration](https://github.com/lyfuci/ai-terminal-manager/blob/
 
 Config edits keep environment overrides temporary; reset also reconciles installed artifacts. `atm install --conf PATH` saves `keys.conf-path` for later edits and uninstall. Key changes bind new keys before retiring old ones. Disabling tmux options preserves running values and applies to new servers. Aggregate slice installation supports the user manager only, and reload failures are reported explicitly. See [configuration behavior](https://github.com/lyfuci/ai-terminal-manager/blob/main/docs/usage.md#configuration-changes).
 
-Launch with `atm claude` / `atm codex` / `atm pi` / `atm gemini` / `atm opencode` / `atm agy` / `atm grok` / `atm mcode` / `atm kimi` / `atm omp` / `atm copilot` / `atm codebuddy` to run inside a cgroup memory gate (add other AI CLIs via `atm config harness.commands cursor-agent,aider` so `atm <cmd>` and the sidebar recognize them too). It is on by default and
+Launch with `atm claude` / `atm codex` / `atm pi` / `atm gemini` / `atm opencode` / `atm agy` / `atm grok` / `atm mcode` / `atm kimi` / `atm omp` / `atm copilot` / `atm codebuddy` / `atm rovo run` to run inside a cgroup memory gate (add other AI CLIs via `atm config harness.commands cursor-agent,aider` so `atm <cmd>` and the sidebar recognize them too). It is on by default and
 sized to the machine (`memory.high` defaults to `infinity` to avoid code-page disk thrashing, `memory.max` = 35% of RAM with a 4G floor, `memory.swap-max` = `0` or zram-aware `auto`), while also injecting live-load adaptive build toolchain limits (`NODE_OPTIONS`, `CARGO_BUILD_JOBS`, `RAYON_NUM_THREADS`, `UV_CONCURRENT_*`, `GOMAXPROCS`, `CMAKE_BUILD_PARALLEL_LEVEL`, `MAVEN_OPTS`, `GRADLE_OPTS`; inspect or reuse via `atm env --explain` / `eval "$(atm env)"`, disable via `atm config toolchain.mode off`). Plain `claude` stays
 unlimited — the prefix is the choice. For Linux / WSL2 hosts, opt-in `atm sys-tune` (`--dry-run` / `--status` / `--uninstall`) configures adaptive in-RAM `zram0`, cross-version `earlyoom` (protecting core services and all configured AI CLIs), and `sysctl` VM tuning in one command. `atm doctor` reports throttled sessions, zram/earlyoom/PSI status, and live toolchain budgets; the
 sidebar flags a pane with `⚠` the moment it stalls (reclaim, IO, CPU, or a process stuck in D state).

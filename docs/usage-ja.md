@@ -18,7 +18,7 @@
 | `prefix + B` | 現在の pane をバックグラウンドウィンドウ `bg` に退避——プロセスは動き続け、後でサイドバーから戻せる |
 | `prefix + m` | **ペインのステータス表示**：各 pane の上枠の右に詰まり状態（`✓` / `⚠回収 high 464/s` …）、もう一度押すと消える。tmux 標準の `m`（pane のマーク）を置き換える；`M` はそのまま。キー変更：`atm config keys.health` |
 
-**ポップアップ内**：文字入力であいまい検索、`↑↓` / `^N` `^P` で移動、`Tab` で 全部 / Claude / Codex / Pi / Gemini / opencode / agy / Grok / MCode / Kimi / OMP / Copilot / CodeBuddy を巡回、`^G` でグループ切替、`^F` で一時セッションの表示/非表示を切替、`^D` で選択中のファイル型履歴セッションを削除/アーカイブ（要確認；Codex は CC Switch 集計を保つアーカイブも選択可、共有 SQLite ソースは拒否）、`⏎` で選択、`Esc` でキャンセル、`F1` / `?`（検索欄が空のとき）でキー一覧。
+**ポップアップ内**：文字入力であいまい検索、`↑↓` / `^N` `^P` で移動、`Tab` で 全部 / Claude / Codex / Pi / Gemini / opencode / agy / Grok / MCode / Kimi / OMP / Copilot / CodeBuddy / Rovo を巡回、`^G` でグループ切替、`^F` で一時セッションの表示/非表示を切替、`^D` で選択中のファイル型履歴セッションを削除/アーカイブ（要確認；Codex は CC Switch 集計を保つアーカイブも選択可、共有 SQLite ソースは拒否）、`⏎` で選択、`Esc` でキャンセル、`F1` / `?`（検索欄が空のとき）でキー一覧。
 選択後は第二段階：全 pane（忙閑状態付き）+「新しく pane を分割」+「新しい window」+「表示のみ」。
 
 **サイドバー内**：上半分は**実行中の pane**（選択 → `swap-pane` でメインへ、プロセスは継続）、下半分は**履歴**
@@ -30,6 +30,7 @@
 
 ```bash
 atm list -n 20            # 最近 20 件；--source <cli> で絞り込み；--no-oneshot / --oneshot-only；--json で他のスクリプトへ
+atm list --source rovo    # ~/.rovo/sessions/ 内のスタンドアロン版 Rovo CLI のセッションのみ
 atm pick                  # 対話：セッション選択（--no-oneshot で一時非表示開始）→ 対象 pane 選択 → 投入
 atm resume <idの前方一致>  # TUI なしで id 指定で投入
 atm panes                 # 全 tmux pane と忙閑状態
@@ -218,7 +219,7 @@ Windows/WSL の既定 `Ctrl+Q` follow-up は代替手段として使える。
 過去の形式意図を再適用しない。キー診断は固定の翻訳済み原因を使い、任意の子プロセス出力や
 未知のバージョン/キー値を報告に転載しない。
 
-`atm codex …` / `atm pi …` / `atm gemini …` / `atm opencode …` / `atm agy …` / `atm grok …` / `atm mcode …` / `atm kimi …` / `atm omp …` / `atm copilot …` / `atm codebuddy …` も同じ。`prefix + a` の投入とサイドバーの resume も同じ設定を使う。
+`atm codex …` / `atm pi …` / `atm gemini …` / `atm opencode …` / `atm agy …` / `atm grok …` / `atm mcode …` / `atm kimi …` / `atm omp …` / `atm copilot …` / `atm codebuddy …` / `atm rovo run …` も同じ。`prefix + a` の投入とサイドバーの resume も同じ設定を使う。
 他の AI CLI（`cursor-agent`、`aider`、`qwen`、`hermes` など）も同じメモリゲート経由で起動し、サイドバーで AI ペインとして先頭・太字表示したい場合は、`harness.commands` にカンマ区切りで登録する（環境変数 `ATM_HARNESS_COMMANDS`；`atm` 組み込みサブコマンド名は予約済み）：
 
 ```bash

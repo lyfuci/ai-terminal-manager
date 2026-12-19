@@ -235,6 +235,17 @@ HARNESSES: tuple[HarnessSpec, ...] = (
         root_env="CODEBUDDY_CONFIG_DIR",
         cache_path_markers=("/.codebuddy/",),
     ),
+    HarnessSpec(
+        source=Source.ROVO,
+        tag="RV",
+        display_name="Rovo CLI",
+        tab_label="Rovo",
+        program="rovo",
+        resume_argv=("rovo", "run", "--restore"),
+        module_name="atm.sources.rovo",
+        extra_resume_flags=("--resume",),
+        cache_path_markers=("/.rovo/sessions/",),
+    ),
 )
 
 HARNESS_BY_SOURCE: dict[Source, HarnessSpec] = {spec.source: spec for spec in HARNESSES}

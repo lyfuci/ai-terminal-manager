@@ -26,9 +26,9 @@ atm 就补这一层，别的都不碰。
 
 ## 它是什么、不是什么
 
-**是**：面向 AI CLI（Claude Code / Codex / Pi / Gemini CLI / opencode / Antigravity CLI / Grok Build / MiniMax Code / Kimi Code / Oh My Pi / Copilot CLI / CodeBuddy CLI）的 tmux 会话管理器。三件事：
+**是**：面向 AI CLI（Claude Code / Codex / Pi / Gemini CLI / opencode / Antigravity CLI / Grok Build / MiniMax Code / Kimi Code / Oh My Pi / Copilot CLI / CodeBuddy CLI / Rovo CLI）的 tmux 会话管理器。三件事：
 
-1. 把十二家 CLI 各自的历史会话**合成一份列表**，模糊搜索，选一条**投进你指定的 tmux 格子**去 `--resume`；
+1. 把十三家 CLI 各自的历史会话**合成一份列表**，模糊搜索，选一条**投进你指定的 tmux 格子**去 `--resume`；
 2. 一个可收纳的**常驻左侧栏**，列出正在跑的格子，选中就 `swap-pane` 换进主格，进程不断；
 3. 顺手把 tmux-resurrect + continuum 装好配好，重启后骨架自动回来。
 
@@ -49,7 +49,7 @@ atm 就补这一层，别的都不碰。
 
 - Linux 或 WSL2 + **tmux ≥ 3.2**（`display-popup` 是 3.2 才有的；开发基准 3.6，3.4 实测兼容）
 - **Python ≥ 3.11**，零运行时依赖
-- 装了 Claude Code / Codex / Pi / Gemini CLI / opencode / Antigravity CLI（`agy`）/ Grok Build（`grok`）/ MiniMax Code（`mcode`）/ Kimi Code（`kimi`）/ Oh My Pi（`omp`）/ GitHub Copilot CLI（`copilot`）/ CodeBuddy CLI（`codebuddy`）至少一个（atm 只读它们各自写在 `~/.claude/projects/`、`~/.codex/sessions/`、`~/.pi/agent/sessions/`、`~/.gemini/tmp/*/chats/`、`~/.local/share/opencode/opencode.db`、`~/.gemini/antigravity-cli/conversation_summaries.db`、`~/.grok/`、`~/.minimax/v2/sqlite/runtime-state.sqlite`、`~/.kimi-code/sessions/`、`~/.omp/agent/sessions/`、`~/.copilot/session-state/`、`~/.codebuddy/projects/` 的本地数据）
+- 装了 Claude Code / Codex / Pi / Gemini CLI / opencode / Antigravity CLI（`agy`）/ Grok Build（`grok`）/ MiniMax Code（`mcode`）/ Kimi Code（`kimi`）/ Oh My Pi（`omp`）/ GitHub Copilot CLI（`copilot`）/ CodeBuddy CLI（`codebuddy`）/ Rovo CLI（`rovo`）至少一个（atm 只读它们各自写在 `~/.claude/projects/`、`~/.codex/sessions/`、`~/.pi/agent/sessions/`、`~/.gemini/tmp/*/chats/`、`~/.local/share/opencode/opencode.db`、`~/.gemini/antigravity-cli/conversation_summaries.db`、`~/.grok/`、`~/.minimax/v2/sqlite/runtime-state.sqlite`、`~/.kimi-code/sessions/`、`~/.omp/agent/sessions/`、`~/.copilot/session-state/`、`~/.codebuddy/projects/`、`~/.rovo/sessions/` 的本地数据）
 
 ### 安装
 
@@ -100,7 +100,7 @@ atm 不为消除警告重启 server；外层终端/客户端组合键能力未�
 
 配置编辑不会固化环境变量覆盖；重置也会同步已安装的配置。`atm install --conf PATH` 保存 `keys.conf-path`，供后续编辑和卸载沿用。换键先绑新键再解绑旧键。关闭 tmux 选项保留运行中的值，变更对新 server 生效。总量 slice 只支持用户 manager，重载失败会明确报告。详见[配置变更](https://github.com/lyfuci/ai-terminal-manager/blob/main/docs/usage-cn.md#配置变更)。
 
-用 `atm claude` / `atm codex` / `atm pi` / `atm gemini` / `atm opencode` / `atm agy` / `atm grok` / `atm mcode` / `atm kimi` / `atm omp` / `atm copilot` / `atm codebuddy` 启动，会话就跑在 cgroup 内存闸门里（其他 AI CLI 可通过 `atm config harness.commands cursor-agent,aider` 接入，同样支持 `atm <命令>` 与侧栏识别）。闸门默认开，数值按机器算
+用 `atm claude` / `atm codex` / `atm pi` / `atm gemini` / `atm opencode` / `atm agy` / `atm grok` / `atm mcode` / `atm kimi` / `atm omp` / `atm copilot` / `atm codebuddy` / `atm rovo run` 启动，会话就跑在 cgroup 内存闸门里（其他 AI CLI 可通过 `atm config harness.commands cursor-agent,aider` 接入，同样支持 `atm <命令>` 与侧栏识别）。闸门默认开，数值按机器算
 （`memory.high` 默认 `infinity` 防代码页磁盘颠簸、`memory.max` 默认物理内存 35% 下限 4G、`memory.swap-max` 默认 `0` 或纯 zram 感知的 `auto`），启动和投递时还会结合硬件与当下实时 `MemAvailable` / 活跃会话数 / PSI 自动注入编译工具链限额（`NODE_OPTIONS`、`CARGO_BUILD_JOBS`、`RAYON_NUM_THREADS`、`UV_CONCURRENT_*`、`GOMAXPROCS`、`CMAKE_BUILD_PARALLEL_LEVEL`、`MAVEN_OPTS`、`GRADLE_OPTS`，可用 `atm env --explain` 查看、`eval "$(atm env)"` 复用或 `atm config toolchain.mode off` 关闭）。直接敲 `claude` 仍然不受限——前缀即选择。Linux / WSL2 下另提供显式命令 `atm sys-tune`（支持 `--dry-run` / `--status` / `--uninstall`），一键安装并配置自适应纯内存 `zram0`、跨版本 `earlyoom`（自动保护系统底座与全部内置/自定义 AI CLI）与 `sysctl` 防卡死调优。
 `atm doctor` 会报出**正在被限流**的会话以及 `zram` / `earlyoom` / 全局 PSI / 工具链实时水位；侧栏里哪格一卡住（回收 / IO / CPU / 进程卡在 D 状态）就标 `⚠`。
 设置 `atm config tmux.pane-titles top`（或 `bottom` / `off`，兼容旧布尔值 `true` / `false`）可在每格边框显示实时 AI 会话标题（同步 `agy` 的 `/rename` / `/resume` 标题，不覆盖 Claude / Pi 的原生标题）。`atm doctor`、`atm config` 与 `atm install` 同时会按运行中的 tmux server 版本核对兼容性规则（如在 tmux 3.6 命中 `tmux/tmux#4715` 横线拖不动时提示改用 `bottom`）。见 [docs/usage-cn.md](docs/usage-cn.md)。

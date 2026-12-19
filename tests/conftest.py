@@ -116,6 +116,11 @@ def codebuddy_root(tmp_path: Path) -> Path:
     return tmp_path / "codebuddy" / "projects"
 
 
+@pytest.fixture
+def rovo_root(tmp_path: Path) -> Path:
+    return tmp_path / ".rovo" / "sessions"
+
+
 @pytest.fixture(autouse=True)
 def _isolate_source_roots(tmp_path: Path, monkeypatch):
     """把所有数据源的 DEFAULT_ROOT 指到一个不存在的临时目录。

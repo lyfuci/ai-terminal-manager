@@ -1,6 +1,6 @@
 # atm — AI Terminal Manager
 
-把 **Claude Code、Codex、Pi、Gemini CLI、opencode、Antigravity CLI (`agy`)、Grok Build、MiniMax Code (`mcode`)、Kimi Code、Oh My Pi (`omp`)、GitHub Copilot CLI 与 CodeBuddy CLI 的历史会话**合成一份统一列表，选一条，**投递到你指定的 tmux pane**。
+把 **Claude Code、Codex、Pi、Gemini CLI、opencode、Antigravity CLI (`agy`)、Grok Build、MiniMax Code (`mcode`)、Kimi Code、Oh My Pi (`omp`)、GitHub Copilot CLI、CodeBuddy CLI 与 Rovo CLI 的历史会话**合成一份统一列表，选一条，**投递到你指定的 tmux pane**。
 
 ```
 prefix + a  →  浮层里搜  →  Enter  →  选目标格子  →  会话在那个格子里恢复
@@ -224,7 +224,7 @@ atm park                     # 把当前格子收进后台窗口 bg
 atm uninstall                # 干净移除
 
 atm list -n 20               # 列最近 20 条
-atm list --source codex      # 只看 Codex（还有 claude / pi / gemini / opencode / agy / grok / mcode / kimi / omp / copilot / codebuddy）
+atm list --source codex      # 只看 Codex（还有 claude / pi / gemini / opencode / agy / grok / mcode / kimi / omp / copilot / codebuddy / rovo）
 atm list --json              # 结构化输出，喂给别的脚本
 
 atm resume <id前缀>          # 不进 TUI，按 id 直接投
@@ -235,7 +235,7 @@ atm doctor                   # 体检
 ```
 
 选择器里：`↑↓` / `Ctrl-N` `Ctrl-P` 移动，直接打字模糊搜索，
-`Tab` 在 全部 / Claude / Codex / Pi / Gemini / opencode / agy / Grok / MCode / Kimi / OMP / Copilot / CodeBuddy 之间循环，`Enter` 选中，`Esc` 取消。
+`Tab` 在 全部 / Claude / Codex / Pi / Gemini / opencode / agy / Grok / MCode / Kimi / OMP / Copilot / CodeBuddy / Rovo 之间循环，`Enter` 选中，`Esc` 取消。
 `F1` / `?`（搜索框为空时）弹出完整键位表 —— 选会话、选目标、侧栏、`atm config` 四个界面都有，任意键关闭。
 
 **不在 tmux 里也能用** —— 这时 `pick` 自动退化成打印命令：
@@ -820,9 +820,16 @@ scope   current = 2633M      ← 比软上限高出 600M，一直下不来
 - 标题优先尾部/头部最新 `type:"ai-title"`（`aiTitle`），其次首条非 `providerData.isMeta` 的用户 `message`，队友会话无用户消息时回退首条 `assistant` 消息；无对话内容的纯元信息文件跳过；仅含 `sdk`/`sdk-*` 入口或无用户消息的队友会话标为 `one_shot=True`
 - 恢复：`codebuddy --resume <id>`
 
+**Atlassian Rovo CLI (`rovo`)** `~/.rovo/sessions/<UUID>/`（来源标记 `RV`）
+
+- 已用独立版 Rovo CLI 202612.18.1 的隔离会话验证。只扫一层 UUID 目录，不扫描旧版 `~/.rovodev/`。
+- 从 `metadata.json` 读原工作目录 `workspace_path` 和标题 `title`，仅在 `is_manual_title` 为真时视为手动命名。
+- 需要非空的 `session_context.json`，只取文件大小和修改时间，不读正文。两个文件较新的修改时间用于排序和缓存失效。
+- 恢复时先切回工作目录，执行 `rovo run --restore <UUID>`。atm 不删除或归档 Rovo 会话。
+
 **索引与浏览全程只读；仅显式清理 / 手动删除入口允许修改文件型会话。**
 - `atm cleanup` 仅面向**文件型一次性会话**，默认预览不改盘，需显式 `--archive`（仅 Codex，移至 `archived_sessions/` 并尽力同步已存在的 `state_5.sqlite`）或 `--delete`（默认保护最近 7 天，绝不触碰常规会话或手动命名会话）。
-- `atm delete` / `atm rm <id...>` 及 `pick` / `sidebar` 里的 `^D`（带二次确认，侧栏只作用于历史会话、绝不杀运行中 pane）支持手动永久删除或归档（Codex）用户指定的任意**文件型会话**（含常规与已命名会话）。
+- `atm delete` / `atm rm <id...>` 及 `pick` / `sidebar` 里的 `^D`（带二次确认，侧栏只作用于历史会话、绝不杀运行中 pane）支持手动永久删除或归档（Codex）用户指定的受支持的**文件型会话**（含常规与已命名会话）。
 - 以上所有路径均绝不修改 `opencode` / `agy` / `mcode` 的共享 SQLite 库。
 
 ## 安全
@@ -856,7 +863,8 @@ src/atm/
 │   ├── kimi.py     # ~/.kimi-code/sessions/<ws>/<id> 适配器
 │   ├── omp.py      # ~/.omp/agent/sessions 适配器（复用 pi.py 解析工具）
 │   ├── copilot.py  # ~/.copilot/session-state/<id> 适配器（stdlib 扁平 YAML）
-│   └── codebuddy.py # ~/.codebuddy/projects/<proj>/<id>.jsonl 适配器
+│   ├── codebuddy.py # ~/.codebuddy/projects/<proj>/<id>.jsonl 适配器
+│   └── rovo.py     # ~/.rovo/sessions/<UUID>/ 适配器
 ├── cache.py        # (mtime_ns, size) 指纹缓存，原子写
 ├── index.py        # 统一索引 —— 不 import tmux，可整块搬走
 ├── titles.py       # AI 格子实时标题解析（/proc + 会话元数据）—— 不 import tmux
