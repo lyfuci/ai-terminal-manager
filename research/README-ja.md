@@ -97,6 +97,11 @@ profile/XDG/フラット配置に対応（`omp --resume <id>`）；GitHub Copilo
 標準ライブラリで解析する `workspace.yaml`（`copilot --resume <id>`）；CodeBuddy CLI は `~/.codebuddy/projects/<project>/<id>.jsonl`
 を 1 階層のみ走査し、sidecar ディレクトリと `isMeta` 注入メッセージを除外（`codebuddy --resume <id>`）。
 
+**Atlassian Rovo CLI** — Rovo CLI 202612.18.1 の隔離セッションで検証済み。
+`~/.rovo/sessions/<UUID>/metadata.json` から `workspace_path`、`title`、`is_manual_title` を読み取ります。
+`session_context.json` はサイズと更新時刻のみを確認し、会話本文は読みません。
+ディレクトリ名を使って `rovo run --restore <UUID>` で再開します。
+
 **三者ともインジェクションのラッパーを除外する必要がある**：Codex は実測で本当の質問の前に 10865 文字の
 `<recommended_plugins>…</environment_context>` を差し込む。Claude は `<local-command-caveat>` / `<command-name>` の一群。
 Pi は role の列挙が広く（`toolResult` / `bashExecution` / `compactionSummary`）、フィルタしないと bash の出力がタイトルに化ける。

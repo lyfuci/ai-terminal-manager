@@ -18,7 +18,7 @@
 | `prefix + B` | 把当前格子收进后台窗口 `bg` —— 进程继续跑，之后从侧栏里还能选回来 |
 | `prefix + m` | **格子状态栏**：每格顶边右侧显示它卡没卡（`✓` / `⚠回收 high 464/s` …），再按一次收起。顶掉的是 tmux 自带的 `m`（标记格子），`M` 不动。换键：`atm config keys.health` |
 
-**浮层里**：打字模糊搜索，`↑↓` / `^N` `^P` 移动，`Tab` 在 全部 / Claude / Codex / Pi / Gemini / opencode / agy / Grok / MCode / Kimi / OMP / Copilot / CodeBuddy 之间循环，`^G` 切聚合维度，`^F` 隐藏 / 显示一次性会话，`^D` 删除或归档选中的文件型历史会话（需二次确认；Codex 可选归档保留 CC Switch 统计，共享 SQLite 来源自动拒绝），`⏎` 选中，`Esc` 取消，`F1` / `?`（搜索框为空时）弹出完整键位表。
+**浮层里**：打字模糊搜索，`↑↓` / `^N` `^P` 移动，`Tab` 在 全部 / Claude / Codex / Pi / Gemini / opencode / agy / Grok / MCode / Kimi / OMP / Copilot / CodeBuddy / Rovo 之间循环，`^G` 切聚合维度，`^F` 隐藏 / 显示一次性会话，`^D` 删除或归档选中的文件型历史会话（需二次确认；Codex 可选归档保留 CC Switch 统计，共享 SQLite 来源自动拒绝），`⏎` 选中，`Esc` 取消，`F1` / `?`（搜索框为空时）弹出完整键位表。
 选中会话后进第二步：列出所有 pane（带忙闲状态）+「新分一个 pane」+「新开 window」+「只打印」。
 
 **侧栏里**：上半段是**正在跑的格子**（选中 → `swap-pane` 换进主格，进程不断），下半段是**历史**
@@ -30,6 +30,7 @@
 
 ```bash
 atm list -n 20            # 列最近 20 条；--source <cli> 只看一家；--no-oneshot / --oneshot-only 过滤一次性会话；--json 喂给别的脚本
+atm list --source rovo    # 只列独立版 Rovo CLI 在 ~/.rovo/sessions/ 下的会话
 atm pick                  # 交互选会话（--no-oneshot 默认隐藏一次性）→ 选目标 pane → 投递
 atm resume <id前缀>       # 不进 TUI，按 id 直接投
 atm panes                 # 列出所有 tmux pane 及忙闲状态
@@ -210,7 +211,7 @@ atm 不会为消除警告重启 server；这些检查**不证明真实组合键�
 live 成功必须读回确认。无关修改、未编辑该项直接保存不重新激活旧格式意图。
 组合键诊断只用固定翻译原因；不展示任意子进程输出，未知版本/键值记为未知。
 
-`atm codex …` / `atm pi …` / `atm gemini …` / `atm opencode …` / `atm agy …` / `atm grok …` / `atm mcode …` / `atm kimi …` / `atm omp …` / `atm copilot …` / `atm codebuddy …` 同理。`prefix + a` 投递和侧栏恢复用的是同一套设置。
+`atm codex …` / `atm pi …` / `atm gemini …` / `atm opencode …` / `atm agy …` / `atm grok …` / `atm mcode …` / `atm kimi …` / `atm omp …` / `atm copilot …` / `atm codebuddy …` / `atm rovo run …` 同理。`prefix + a` 投递和侧栏恢复用的是同一套设置。
 想让其它 AI CLI（如 `cursor-agent`、`aider`、`qwen`、`hermes`）也通过同一套内存闸门启动、并在侧栏里按 AI 进程置顶加粗显示，写进 `harness.commands`（环境变量 `ATM_HARNESS_COMMANDS`；禁止占用 `atm` 内置子命令名）：
 
 ```bash

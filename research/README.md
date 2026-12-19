@@ -111,6 +111,11 @@ plus fixed-width `type:"title"` slots and profile/XDG/flat-dir rules (`omp --res
 CodeBuddy CLI scans one level of `~/.codebuddy/projects/<project>/<id>.jsonl` skipping sidecar dirs and `isMeta` reminders
 (`codebuddy --resume <id>`).
 
+**Atlassian Rovo CLI** — verified with an isolated session on Rovo CLI 202612.18.1.
+Each `~/.rovo/sessions/<UUID>/metadata.json` supplies `workspace_path`, `title` and `is_manual_title`.
+atm checks the size and modification time of `session_context.json` without reading the transcript.
+The UUID directory name is the argument to `rovo run --restore <UUID>`.
+
 **All three need injection-wrapper filtering**: Codex measurably inserts a 10,865-character
 `<recommended_plugins>…</environment_context>` before the real question; Claude has its
 `<local-command-caveat>` / `<command-name>` family; Pi's role enum is wider (`toolResult` / `bashExecution` /

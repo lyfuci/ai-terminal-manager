@@ -393,3 +393,13 @@ def test_cli_cleanup_preview_archive_delete_and_confirmation(
     assert (archived_dir / old_file.name).is_file()
     assert (archived_dir / fresh_file.name).is_file()
     assert not old_file.exists() and not fresh_file.exists()
+
+
+def test_rovo_sessions_stay_read_only(tmp_path: Path) -> None:
+    context = tmp_path / "session_context.json"
+    context.write_bytes(b"{}")
+    entry = _make_entry(entry_id="rovo-1", source=Source.ROVO, path=context, one_shot=False)
+    for action in (CleanupAction.DELETE, CleanupAction.ARCHIVE):
+        plan = cleanup.plan_manual_delete([entry], action=action)
+        assert not plan.items
+        assert plan.skipped[0].entry is entry

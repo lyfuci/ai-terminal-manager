@@ -96,13 +96,17 @@ def parse_resume_argv(words: Sequence[str]) -> tuple[Source, str, str] | None:
     for source, argv in RESUME_PROGRAMS.items():
         if argv[0] != program:
             continue
-        long_flag = argv[1]
+        # 末尾才是恢复参数；中间的子命令（如 rovo run）必须原样匹配。
+        start = len(argv) - 1
+        if tuple(words[1:start]) != argv[1:-1]:
+            continue
+        long_flag = argv[-1]
         flags = {long_flag, *EXTRA_RESUME_FLAGS.get(source, ())}
         short_flag = SHORT_RESUME_FLAGS.get(source)
         if short_flag:
             flags.add(short_flag)
         long_flags = tuple(flag for flag in flags if flag.startswith("--"))
-        for index, word in enumerate(words[1:], start=1):
+        for index, word in enumerate(words[start:], start=start):
             if word == "--":
                 break
             rest = list(words[index + 1 :])

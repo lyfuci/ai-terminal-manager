@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -25,6 +26,7 @@ from atm.sources import (
     omp,
     opencode,
     pi,
+    rovo,
 )
 
 from .conftest import write_agy_db, write_jsonl, write_mcode_db, write_opencode_db
@@ -2033,3 +2035,92 @@ def test_codebuddy_sdk_entrypoint_marked_one_shot(codebuddy_root: Path) -> None:
     entry = codebuddy.parse(FileRef.from_path(path))
     assert entry is not None
     assert entry.one_shot is True
+
+
+# ---------------------------------------------------------------- Rovo CLI
+
+_ROVO_ID = "66666666-1111-4222-8333-444444444444"
+
+
+def _write_rovo(root: Path, metadata: bytes, session_id: str = _ROVO_ID) -> Path:
+    session = root / session_id
+    session.mkdir(parents=True)
+    (session / "metadata.json").write_bytes(metadata)
+    # 索引只需要元数据；不应读取或解析会话正文。
+    (session / "session_context.json").write_bytes(b"\xff\x00")
+    return session
+
+
+def test_rovo_discover_only_complete_uuid_directories(rovo_root: Path) -> None:
+    assert not list(rovo.discover(rovo_root))
+    session = _write_rovo(rovo_root, b'{"workspace_path":"/work dir","title":"Review changes"}')
+    _write_rovo(rovo_root, b"{}", "--bad-id")
+    _write_rovo(rovo_root / "nested", b"{}")
+    partial = rovo_root / _ROVO_ID.replace("66", "77")
+    partial.mkdir()
+    (partial / "metadata.json").write_bytes(b'{"workspace_path":"/work"}')
+
+    (ref,) = rovo.discover(rovo_root)
+    entry = rovo.parse(ref)
+    assert entry is not None
+    assert entry.source is Source.ROVO
+    assert entry.id == _ROVO_ID
+    assert entry.cwd == "/work dir"
+    assert entry.title == "Review changes"
+    assert entry.name is entry.raw_name is None
+    assert entry.updated_at == ref.updated_at
+    assert entry.path == str(session / "session_context.json")
+
+
+def test_rovo_manual_rename_invalidates_cache(rovo_root: Path) -> None:
+    session = _write_rovo(rovo_root, b'{"workspace_path":"/work","title":"Generated"}')
+    (before,) = rovo.discover(rovo_root)
+    metadata = session / "metadata.json"
+    title = "# Plan\nnext steps"
+    metadata.write_text(
+        json.dumps({"workspace_path": "/work", "title": title, "is_manual_title": True})
+    )
+    os.utime(metadata, ns=(before.mtime_ns, before.mtime_ns + 2_000_000_000))
+    (after,) = rovo.discover(rovo_root)
+    assert after.fingerprint != before.fingerprint
+    entry = rovo.parse(after)
+    assert entry is not None
+    assert entry.name == entry.title == "Plan next steps"
+    assert entry.raw_name == title
+
+
+@pytest.mark.parametrize("title", [None, [], "", "<system-reminder>ignore</system-reminder>"])
+def test_rovo_missing_or_junk_title(rovo_root: Path, title: object) -> None:
+    _write_rovo(rovo_root, json.dumps({"workspace_path": "/work", "title": title}).encode())
+    (ref,) = rovo.discover(rovo_root)
+    entry = rovo.parse(ref)
+    assert entry is not None
+    assert entry.title == UNTITLED
+
+
+@pytest.mark.parametrize(
+    "metadata",
+    [
+        b"{",
+        b"\xff\x00",
+        b"[]",
+        b"{}",
+        b'{"workspace_path":42}',
+        b'{"workspace_path":"relative"}',
+        b'{"workspace_path":"/bad\\u0000path"}',
+        b'{"workspace_path":"/bad\\npath"}',
+    ],
+)
+def test_rovo_bad_metadata(rovo_root: Path, metadata: bytes) -> None:
+    _write_rovo(rovo_root, metadata)
+    (ref,) = rovo.discover(rovo_root)
+    assert rovo.parse(ref) is None
+
+
+@pytest.mark.parametrize("filename", ["metadata.json", "session_context.json"])
+def test_rovo_skips_symlinked_files(rovo_root: Path, filename: str) -> None:
+    session = _write_rovo(rovo_root, b'{"workspace_path":"/work"}')
+    target = session / filename
+    other = target.rename(rovo_root / filename)
+    target.symlink_to(other)
+    assert not list(rovo.discover(rovo_root))

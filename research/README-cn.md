@@ -97,6 +97,10 @@ GitHub Copilot CLI 读 `~/.copilot/session-state/<id>/events.jsonl` 及零依赖
 （`copilot --resume <id>`）；CodeBuddy CLI 仅扫一层 `~/.codebuddy/projects/<project>/<id>.jsonl`、跳过 sidecar 目录与
 `isMeta` 注入提示（`codebuddy --resume <id>`）。
 
+**Atlassian Rovo CLI** —— 已用 Rovo CLI 202612.18.1 的隔离会话验证。
+从 `~/.rovo/sessions/<UUID>/metadata.json` 读取 `workspace_path`、`title` 和 `is_manual_title`。
+对 `session_context.json` 只取大小与修改时间，不读会话正文。用目录名执行 `rovo run --restore <UUID>`。
+
 **三边都要防注入包装**：Codex 实测会在真实提问前塞一条 10865 字的
 `<recommended_plugins>…</environment_context>`，Claude 则是 `<local-command-caveat>` / `<command-name>` 那一套，
 Pi 的 role 枚举更宽（`toolResult` / `bashExecution` / `compactionSummary`），不过滤会让 bash 输出冒充标题。
